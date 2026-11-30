@@ -94,13 +94,13 @@ Mousi9ti is a browser-based music practice studio for guitar, bass, and piano pl
 
 The app runs as a client-side web application. Practice data is stored in the browser you use, so switching browsers or clearing site data will not carry sessions, tasks, or settings over automatically.
 
-### Optional Google account
+### Optional account
 
-Google-only accounts use Convex Auth and are disabled by default. No account,
-environment variables, or running backend is needed for local use. Signing in or
-out never synchronizes, migrates, clears, or assigns existing local practice data.
-See [Google authentication setup](docs/google-auth.md) for manual configuration
-and [persistence inventory and phased design](docs/optional-convex-sync.md).
+Google and email/password accounts use Convex Auth and are disabled by default.
+No account, environment variables, or running backend is needed for local use.
+Signing in or out never automatically synchronizes, migrates, clears, or assigns
+existing local practice data. See [authentication setup](docs/google-auth.md)
+and [sync setup and recovery behavior](docs/optional-convex-sync.md).
 
 ### Instrument-specific practice
 
@@ -138,6 +138,11 @@ TZ=America/New_York npx tsx --test src/lib/taskDuration.test.ts src/components/C
 | `npm run build`         | Create the production build in `dist/`             |
 | `npm run preview`       | Preview the production build locally               |
 | `npm run lint`          | Run the TypeScript compiler without emitting files |
+| `npm run convex:dev`    | Configure and run a Convex development deployment |
+| `npm run convex:typecheck` | Typecheck Convex backend functions |
+| `npm run test:auth`     | Run Convex Auth and sync authorization emulator tests |
+| `npm run test:accounts` | Run mocked account and sync worker tests |
+| `npm run auth:keys`     | Print Convex Auth signing keys for private dashboard setup |
 | `npm run clean`         | Remove generated build output                      |
 | `npm run chords:export` | Export the chord library data                      |
 | `npm run chords:import` | Import chord data                                  |

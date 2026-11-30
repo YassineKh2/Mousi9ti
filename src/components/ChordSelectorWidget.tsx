@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, { useEffect, useRef, useState } from "react";
 import { Guitar, Layers, Music2, Piano, Plus } from "lucide-react";
 import { SwipeableChordCard } from "./SwipeableChordCard";
@@ -39,7 +40,7 @@ export const ChordSelectorWidget: React.FC<ChordSelectorWidgetProps> = ({
 
   const loadChordSelections = (): ChordSelection[] => {
     const hasSavedSelections =
-      localStorage.getItem("Mousi9ti_chord_selections_v1") !== null;
+      appStorage.getItem("Mousi9ti_chord_selections_v1") !== null;
     const savedSelections = getSavedChordSelections();
     const normalizeType = (type: string) =>
       type === "maj" ? "major" : type === "min" ? "minor" : type;

@@ -3,6 +3,7 @@ import { it } from "node:test";
 import {
   getPageRouteForTool,
   getPageRouteForTab,
+  getAccountRouteForFlow,
   PAGE_ROUTES,
   resolvePageRoute,
 } from "./pageRoutes";
@@ -31,6 +32,20 @@ it("maps the dedicated metronome URL to the existing tools view", () => {
   assert.equal(route?.tab, "tools");
   assert.equal(route?.tool, "metronome");
   assert.equal(route?.title, "Online Metronome | Mousi9ti");
+});
+
+it("provides distinct non-indexed sign-in, signup, and reset routes", () => {
+  for (const [flow, path] of [
+    ["signIn", "/sign-in/"],
+    ["signUp", "/sign-up/"],
+    ["reset", "/reset-password/"],
+  ] as const) {
+    const route = resolvePageRoute(path);
+    assert.equal(route?.accountFlow, flow);
+    assert.equal(route?.indexable, false);
+    assert.equal(resolvePageRoute(path.slice(0, -1))?.accountFlow, flow);
+    assert.equal(getAccountRouteForFlow(flow).path, path);
+  }
 });
 
 it("resolves the patch notes page as an indexable updates route", () => {

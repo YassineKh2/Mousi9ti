@@ -12,8 +12,10 @@ import {
   Sliders,
   PanelLeftClose,
   PanelLeftOpen,
+  UserRound,
 } from "lucide-react";
 import { getPageRouteForTab } from "../lib/pageRoutes";
+import { useAccount } from "../contexts/AccountContext";
 
 export type ActiveTab =
   | "dashboard"
@@ -41,7 +43,8 @@ interface NavigationProps {
   onSelectTab: (tab: ActiveTab) => void;
   isSidebarCollapsed: boolean;
   onToggleSidebar: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: "general" | "account") => void;
+  onOpenAccountPage: () => void;
   streakDays: number;
   graceActive?: boolean;
   searchQuery: string;
@@ -57,6 +60,7 @@ export const Navigation: React.FC<NavigationProps> = ({
   isSidebarCollapsed,
   onToggleSidebar,
   onOpenSettings,
+  onOpenAccountPage,
   streakDays,
   graceActive = false,
   searchQuery,
@@ -64,6 +68,33 @@ export const Navigation: React.FC<NavigationProps> = ({
   searchResults,
   onSelectSearchResult,
 }) => {
+  const account = useAccount();
+  const accountIdentity = account.identity?.name || account.identity?.email || "Account";
+  const accountLabel = account.status === "authenticated"
+    ? accountIdentity
+    : account.status === "initializing"
+      ? "Checking account"
+      : account.status === "unavailable"
+        ? "Account unavailable"
+        : "Not signed in";
+  const avatarInitial = account.status === "authenticated"
+    ? accountIdentity.trim().charAt(0).toUpperCase()
+    : null;
+  const accountHint = account.status === "authenticated"
+    ? "Manage your account and sync"
+    : account.status === "initializing"
+      ? "Local practice is ready meanwhile"
+      : account.status === "unavailable"
+        ? "Your practice stays on this device"
+        : "Sign in to sync across devices";
+  const accountDotClass = account.status === "authenticated"
+    ? "bg-tertiary"
+    : account.status === "initializing"
+      ? "bg-primary animate-pulse"
+      : account.status === "unavailable"
+        ? "bg-outline"
+        : null;
+  const accountHintId = React.useId();
   const navItems: { id: ActiveTab; label: string; icon: React.ReactNode }[] = [
     {
       id: "dashboard",
@@ -221,7 +252,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 
           <div className="w-full flex items-center gap-2 px-2 py-2.5 text-on-surface-variant">
             <button
-              onClick={onOpenSettings}
+              onClick={() => onOpenSettings()}
               title="Studio Settings"
               className={`min-w-0 h-9 flex items-center ${isSidebarCollapsed ? "flex-1 justify-center" : "flex-1 justify-start gap-3"} rounded border border-transparent hover:border-outline-variant/30 hover:bg-surface-container-low hover:text-on-surface transition-colors`}
             >
@@ -369,14 +400,46 @@ export const Navigation: React.FC<NavigationProps> = ({
         </div>
 
         {/* Quick Tools & Profile */}
-        <div className="flex items-center gap-3.5">
+        <div className="flex shrink-0 items-center gap-2">
           <button
-            onClick={onOpenSettings}
+            onClick={() => onOpenSettings()}
             className="w-8 h-8 rounded bg-surface-container-low border border-outline-variant/30 flex items-center justify-center text-on-surface-variant hover:text-primary hover:border-primary/30 transition-all"
             title="Studio Settings"
           >
             <Settings size={16} />
           </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => account.status === "authenticated" ? onOpenSettings("account") : onOpenAccountPage()}
+              aria-label={account.status === "authenticated" ? `Signed in as ${accountIdentity}. Open account settings` : accountLabel}
+              aria-describedby={accountHintId}
+              className={`peer relative flex h-8 w-8 items-center justify-center rounded-full border transition-colors before:absolute before:-inset-1.5 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 ${account.status === "authenticated" ? "border-primary/40 bg-primary/15 text-primary hover:border-primary/70" : "border-outline-variant/30 bg-surface-container-low text-on-surface-variant hover:border-primary/30 hover:text-primary"}`}
+            >
+              {avatarInitial
+                ? <span className="font-mono text-xs font-bold leading-none">{avatarInitial}</span>
+                : <UserRound size={15} aria-hidden="true" />}
+              {accountDotClass && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface ${accountDotClass}`}
+                />
+              )}
+            </button>
+            <div
+              role="tooltip"
+              className="pointer-events-none invisible absolute right-0 top-full z-50 mt-2.5 w-max max-w-60 translate-y-1 rounded-lg border border-outline-variant/40 bg-surface-container-high px-3 py-2.5 opacity-0 shadow-xl transition-[opacity,transform,visibility] duration-150 peer-hover:visible peer-hover:translate-y-0 peer-hover:opacity-100 peer-hover:delay-200 peer-focus-visible:visible peer-focus-visible:translate-y-0 peer-focus-visible:opacity-100 motion-reduce:transition-none"
+            >
+              <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-on-surface-variant">
+                Account
+              </p>
+              <p className="mt-1 flex max-w-52 items-center gap-1.5 font-mono text-xs font-semibold text-on-surface">
+                {accountDotClass && <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${accountDotClass}`} />}
+                <span className="truncate">{account.status === "authenticated" ? accountIdentity : accountLabel}</span>
+              </p>
+              <p id={accountHintId} className="mt-0.5 font-mono text-[10px] text-on-surface-variant">{accountHint}</p>
+            </div>
+          </div>
         </div>
       </header>
 

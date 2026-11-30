@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, { useState, useEffect } from "react";
 import { Flame, Clock, CheckCircle2, Play, Pause } from "lucide-react";
 import { StreakData } from "../types";
@@ -70,9 +71,9 @@ export const SessionWidget: React.FC<SessionWidgetProps> = ({
   const { activeInstrument } = usePracticeInstrument();
   const instrument =
     (isSessionActive || activeSessionDuration > 0) &&
-    typeof localStorage !== "undefined"
+    typeof appStorage !== "undefined"
       ? normalizeInstrument(
-          localStorage.getItem("Mousi9ti_session_instrument") ??
+          appStorage.getItem("Mousi9ti_session_instrument") ??
             activeInstrument,
         )
       : activeInstrument;

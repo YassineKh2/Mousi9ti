@@ -1,3 +1,4 @@
+import { appStorage } from "./localFirstStorage";
 const CUSTOM_TAGS_STORAGE_KEY = "mous9iti_custom_tags";
 const MAX_SAVED_CUSTOM_TAGS = 15;
 export const CUSTOM_TAG_CATEGORIES = [
@@ -19,7 +20,7 @@ const isCustomTagCategory = (value: unknown): value is CustomTagCategory =>
 
 export const getSavedCustomTagEntries = (): SavedCustomTag[] => {
   try {
-    const saved = localStorage.getItem(CUSTOM_TAGS_STORAGE_KEY);
+    const saved = appStorage.getItem(CUSTOM_TAGS_STORAGE_KEY);
     const tags: unknown = saved ? JSON.parse(saved) : [];
     if (!Array.isArray(tags)) return [];
     return tags
@@ -59,7 +60,7 @@ export const setSavedCustomTagCategory = (
       ? { ...tag, category }
       : tag,
   );
-  localStorage.setItem(CUSTOM_TAGS_STORAGE_KEY, JSON.stringify(updated));
+  appStorage.setItem(CUSTOM_TAGS_STORAGE_KEY, JSON.stringify(updated));
   window.dispatchEvent(new Event(CUSTOM_TASK_TAGS_CHANGED_EVENT));
   return updated;
 };
@@ -80,7 +81,7 @@ export const rememberCustomTags = (text: string): string[] => {
     updated.unshift({ name: tag, category: existing?.category ?? "general" });
   });
   const limited = updated.slice(0, MAX_SAVED_CUSTOM_TAGS);
-  localStorage.setItem(CUSTOM_TAGS_STORAGE_KEY, JSON.stringify(limited));
+  appStorage.setItem(CUSTOM_TAGS_STORAGE_KEY, JSON.stringify(limited));
   window.dispatchEvent(new Event(CUSTOM_TASK_TAGS_CHANGED_EVENT));
   return limited.map((tag) => tag.name);
 };
@@ -89,7 +90,7 @@ export const removeSavedCustomTag = (tagToRemove: string): string[] => {
   const updated = getSavedCustomTagEntries().filter(
     (tag) => tag.name.toLowerCase() !== tagToRemove.toLowerCase(),
   );
-  localStorage.setItem(CUSTOM_TAGS_STORAGE_KEY, JSON.stringify(updated));
+  appStorage.setItem(CUSTOM_TAGS_STORAGE_KEY, JSON.stringify(updated));
   window.dispatchEvent(new Event(CUSTOM_TASK_TAGS_CHANGED_EVENT));
   return updated.map((tag) => tag.name);
 };

@@ -1,3 +1,4 @@
+import { appStorage } from "./lib/localFirstStorage";
 import React, {
   useState,
   useEffect,
@@ -51,6 +52,7 @@ import {
   GlobalSearchResult,
 } from "./components/Navigation";
 import { SettingsModal } from "./components/SettingsModal";
+import { AccountAuthPage } from "./pages/AccountAuthPage";
 import { ReleaseNotesModal } from "./components/ReleaseNotesModal";
 import { APP_VERSION } from "./lib/version";
 import {
@@ -144,14 +146,16 @@ import {
 import {
   getPageRouteForTab,
   getPageRouteForTool,
+  getAccountRouteForFlow,
   resolvePageRoute,
+  type AccountFlow,
   type ToolRoute,
 } from "./lib/pageRoutes";
 import { buildScaleUrl } from "./lib/scaleRoutes";
 import { buildChordUrl } from "./lib/chordRoutes";
 
 const getPracticeTasksForDate = (date: Date): PracticeTask[] => {
-  const savedSchedule = localStorage.getItem("mous9iti_weekly_schedule");
+  const savedSchedule = appStorage.getItem("mous9iti_weekly_schedule");
   if (savedSchedule) {
     try {
       const schedule: { day: string; tasks: PracticeTask[] }[] =
@@ -209,25 +213,25 @@ function PracticeApp() {
   // Kept in App so it survives TourOverlay unmount/remount — no reload needed to resume
   const [tourStep, setTourStep] = useState<number>(() => {
     const n = Number.parseInt(
-      localStorage.getItem("Mousi9ti_tour_step") ?? "0",
+      appStorage.getItem("Mousi9ti_tour_step") ?? "0",
       10,
     );
     return Number.isFinite(n) && n >= 0 ? n : 0;
   });
 
   const handleCloseTour = () => {
-    localStorage.setItem("Mousi9ti_tour_done", "true");
+    appStorage.setItem("Mousi9ti_tour_done", "true");
     setIsTourOpen(false);
   };
 
   const handleTourStepChange = (step: number) => {
     setTourStep(step);
-    localStorage.setItem("Mousi9ti_tour_step", String(step));
+    appStorage.setItem("Mousi9ti_tour_step", String(step));
   };
 
   const handleRestartTour = () => {
-    localStorage.removeItem("Mousi9ti_tour_done");
-    localStorage.setItem("Mousi9ti_tour_step", "0");
+    appStorage.removeItem("Mousi9ti_tour_done");
+    appStorage.setItem("Mousi9ti_tour_step", "0");
     setTourStep(0);
     setIsTourOpen(true);
     setIsSettingsOpen(false);
@@ -241,7 +245,8 @@ function PracticeApp() {
   useEffect(() => {
     if (
       route?.tab === "dashboard" &&
-      localStorage.getItem("Mousi9ti_tour_done") !== "true"
+      !route.accountFlow &&
+      appStorage.getItem("Mousi9ti_tour_done") !== "true"
     ) {
       setIsTourOpen(true);
     }
@@ -251,7 +256,7 @@ function PracticeApp() {
     () => route?.tool ?? null,
   );
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(
-    () => localStorage.getItem("Mousi9ti_sidebar_collapsed") === "true",
+    () => appStorage.getItem("Mousi9ti_sidebar_collapsed") === "true",
   );
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [pendingChordSearch, setPendingChordSearch] =
@@ -268,6 +273,21 @@ function PracticeApp() {
       setToolsInitialTool(tab === "tools" ? "timer" : null);
     }
   }, []);
+
+  const navigateAccountFlow = useCallback((flow: AccountFlow) => {
+    const nextRoute = getAccountRouteForFlow(flow);
+    if (window.location.pathname !== nextRoute.path) {
+      window.history.pushState({}, "", nextRoute.path);
+    }
+    setRoute(nextRoute);
+    setToolsInitialTool(null);
+    setIsSettingsOpen(false);
+  }, []);
+
+  const returnToStudio = useCallback(() => {
+    setIsSettingsOpen(false);
+    setActiveTab("dashboard");
+  }, [setActiveTab]);
 
   const handleToolRouteChange = useCallback((tool: ToolRoute) => {
       const nextRoute = getPageRouteForTool(tool);
@@ -345,7 +365,7 @@ function PracticeApp() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [activeTab]);
+  }, [route?.path]);
 
   useEffect(() => {
     if (!route) {
@@ -413,25 +433,26 @@ function PracticeApp() {
     getSavedSettings(),
   );
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [settingsStartTab, setSettingsStartTab] = useState<"general" | "account">("general");
   const [isReleaseNotesModalOpen, setIsReleaseNotesModalOpen] = useState(false);
   const currentRelease = RELEASES.find(
     (release) => release.version === APP_VERSION,
   );
   const [releaseAnnouncementStatus, setReleaseAnnouncementStatus] = useState(
-    () => getReleaseAnnouncementStatus(localStorage, APP_VERSION),
+    () => getReleaseAnnouncementStatus(appStorage, APP_VERSION),
   );
 
   useEffect(() => {
     // New users start on the current release so future updates are announced to them.
     if (!releaseAnnouncementStatus.isReturningUser) {
-      markReleaseAnnouncementSeen(localStorage, APP_VERSION);
+      markReleaseAnnouncementSeen(appStorage, APP_VERSION);
       return;
     }
     if (!currentRelease || !releaseAnnouncementStatus.canOpen) return;
-    if (!markReleaseAnnouncementSeen(localStorage, APP_VERSION)) return;
+    if (!markReleaseAnnouncementSeen(appStorage, APP_VERSION)) return;
 
     setReleaseAnnouncementStatus(
-      getReleaseAnnouncementStatus(localStorage, APP_VERSION),
+      getReleaseAnnouncementStatus(appStorage, APP_VERSION),
     );
     setIsReleaseNotesModalOpen(true);
   }, [
@@ -441,9 +462,9 @@ function PracticeApp() {
   ]);
 
   const dismissReleaseNotesModal = useCallback(() => {
-    markReleaseAnnouncementSeen(localStorage, APP_VERSION);
+    markReleaseAnnouncementSeen(appStorage, APP_VERSION);
     setReleaseAnnouncementStatus(
-      getReleaseAnnouncementStatus(localStorage, APP_VERSION),
+      getReleaseAnnouncementStatus(appStorage, APP_VERSION),
     );
     setIsReleaseNotesModalOpen(false);
   }, []);
@@ -502,7 +523,7 @@ function PracticeApp() {
   const practiceTasksRef = useRef(practiceTasks);
   practiceTasksRef.current = practiceTasks;
   const [activeTaskId, setActiveTaskId] = useState<string | null>(() =>
-    localStorage.getItem("Mousi9ti_active_task_id"),
+    appStorage.getItem("Mousi9ti_active_task_id"),
   );
   const activeTaskIdRef = useRef(activeTaskId);
   activeTaskIdRef.current = activeTaskId;
@@ -529,17 +550,17 @@ function PracticeApp() {
 
   // Initialize timer state from local storage
   const [isSessionActive, setIsSessionActive] = useState<boolean>(() => {
-    return localStorage.getItem("Mousi9ti_session_is_active") === "true";
+    return appStorage.getItem("Mousi9ti_session_is_active") === "true";
   });
   const [activeSessionDuration, setActiveSessionDuration] = useState<number>(
     () => {
       const acc = parseInt(
-        localStorage.getItem("Mousi9ti_session_accumulated") || "0",
+        appStorage.getItem("Mousi9ti_session_accumulated") || "0",
         10,
       );
       const isActive =
-        localStorage.getItem("Mousi9ti_session_is_active") === "true";
-      const startStr = localStorage.getItem("Mousi9ti_session_start_time");
+        appStorage.getItem("Mousi9ti_session_is_active") === "true";
+      const startStr = appStorage.getItem("Mousi9ti_session_start_time");
 
       if (isActive && startStr) {
         const elapsed = Math.floor(
@@ -552,10 +573,10 @@ function PracticeApp() {
   );
   const [currentSessionBpms, setCurrentSessionBpms] = useState<number[]>([]);
   const sessionInstrumentRef = useRef<PracticeInstrument | null>(
-    localStorage.getItem("Mousi9ti_session_instrument") === null
+    appStorage.getItem("Mousi9ti_session_instrument") === null
       ? null
       : normalizeInstrument(
-          localStorage.getItem("Mousi9ti_session_instrument"),
+          appStorage.getItem("Mousi9ti_session_instrument"),
         ),
   );
   const previousInstrumentRef = useRef(activeInstrument);
@@ -583,7 +604,7 @@ function PracticeApp() {
   const timedTaskAdvanceTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
-    localStorage.setItem("mous9iti_tasks", JSON.stringify(practiceTasks));
+    appStorage.setItem("mous9iti_tasks", JSON.stringify(practiceTasks));
   }, [practiceTasks]);
 
   useEffect(() => {
@@ -594,7 +615,7 @@ function PracticeApp() {
       (() => {
         try {
           const schedule = JSON.parse(
-            localStorage.getItem("mous9iti_weekly_schedule") || "[]",
+            appStorage.getItem("mous9iti_weekly_schedule") || "[]",
           ) as { day: string; tasks: PracticeTask[] }[];
           const codes = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
           return Array.isArray(schedule)
@@ -692,12 +713,12 @@ function PracticeApp() {
       );
     }
     taskSegmentRef.current = null;
-    localStorage.removeItem("Mousi9ti_task_active_segment");
+    appStorage.removeItem("Mousi9ti_task_active_segment");
   }, []);
 
   useEffect(() => {
     const now = Date.now();
-    const savedSegment = localStorage.getItem("Mousi9ti_task_active_segment");
+    const savedSegment = appStorage.getItem("Mousi9ti_task_active_segment");
     if (savedSegment && !taskSegmentRef.current) {
       try {
         const parsed = JSON.parse(savedSegment);
@@ -711,10 +732,10 @@ function PracticeApp() {
             instrument: normalizeInstrument(parsed.instrument),
           };
         } else {
-          localStorage.removeItem("Mousi9ti_task_active_segment");
+          appStorage.removeItem("Mousi9ti_task_active_segment");
         }
       } catch {
-        localStorage.removeItem("Mousi9ti_task_active_segment");
+        appStorage.removeItem("Mousi9ti_task_active_segment");
       }
     }
 
@@ -731,15 +752,15 @@ function PracticeApp() {
     if (taskSegmentRef.current?.taskId === task.id) return;
     flushTaskAttribution(now);
     const sessionId =
-      localStorage.getItem("Mousi9ti_task_session_id") || `task-session-${now}`;
-    localStorage.setItem("Mousi9ti_task_session_id", sessionId);
+      appStorage.getItem("Mousi9ti_task_session_id") || `task-session-${now}`;
+    appStorage.setItem("Mousi9ti_task_session_id", sessionId);
     taskSegmentRef.current = {
       taskId: task.id,
       startedAt: now,
       sessionId,
       instrument: normalizeInstrument(task.instrument),
     };
-    localStorage.setItem(
+    appStorage.setItem(
       "Mousi9ti_task_active_segment",
       JSON.stringify(taskSegmentRef.current),
     );
@@ -761,7 +782,7 @@ function PracticeApp() {
     const firstIncomplete = scopedPracticeTasks.find((task) => !task.completed);
     if (timerPreferences.autoActivateFirstTask && firstIncomplete) {
       setActiveTaskId(firstIncomplete.id);
-      localStorage.setItem("Mousi9ti_active_task_id", firstIncomplete.id);
+      appStorage.setItem("Mousi9ti_active_task_id", firstIncomplete.id);
     }
     if (timerPreferences.autoStartTimerWithDailyTasks) {
       if (!isSessionActive) handleToggleSession();
@@ -791,8 +812,8 @@ function PracticeApp() {
       setStreak(getSavedStreak());
     }
     setActiveTaskId(taskId);
-    if (taskId) localStorage.setItem("Mousi9ti_active_task_id", taskId);
-    else localStorage.removeItem("Mousi9ti_active_task_id");
+    if (taskId) appStorage.setItem("Mousi9ti_active_task_id", taskId);
+    else appStorage.removeItem("Mousi9ti_active_task_id");
   };
 
   const togglePracticeTask = (taskId: string) => {
@@ -838,14 +859,14 @@ function PracticeApp() {
     const today = new Date();
     setPracticeTasks((tasks) => tasks.filter((task) => task.id !== taskId));
 
-    const savedSchedule = localStorage.getItem("mous9iti_weekly_schedule");
+    const savedSchedule = appStorage.getItem("mous9iti_weekly_schedule");
     if (!savedSchedule) return;
     try {
       const schedule: { tasks: PracticeTask[] }[] = JSON.parse(savedSchedule);
       if (!Array.isArray(schedule)) {
         throw new Error("Saved routine schedule is not an array");
       }
-      localStorage.setItem(
+      appStorage.setItem(
         "mous9iti_weekly_schedule",
         JSON.stringify(deleteTaskFromSchedule(schedule, taskId, today, scope)),
       );
@@ -891,7 +912,7 @@ function PracticeApp() {
     const now = Date.now();
     const sessionId =
       (sessionInstrumentRef.current &&
-        localStorage.getItem("Mousi9ti_task_session_id")) ||
+        appStorage.getItem("Mousi9ti_task_session_id")) ||
       `manual-task-session-${normalizeInstrument(task.instrument)}-${now}`;
     saveTaskAttribution({
       id: `manual-${sessionId}-${taskId}`,
@@ -931,7 +952,7 @@ function PracticeApp() {
     );
     const now = Date.now();
     const sessionId =
-      localStorage.getItem("Mousi9ti_task_session_id") ||
+      appStorage.getItem("Mousi9ti_task_session_id") ||
       `reviewed-task-session-${now}`;
     replaceTaskAttributionsForSession(
       sessionId,
@@ -962,12 +983,12 @@ function PracticeApp() {
           : task,
       ),
     );
-    localStorage.removeItem("Mousi9ti_task_session_id");
+    appStorage.removeItem("Mousi9ti_task_session_id");
   };
 
   const openSessionReview = useCallback(
     (pendingSession: Session) => {
-      const sessionId = localStorage.getItem("Mousi9ti_task_session_id");
+      const sessionId = appStorage.getItem("Mousi9ti_task_session_id");
       const sessionAttributions = getSavedTaskAttributions().filter(
         (attribution) =>
           Boolean(sessionId) &&
@@ -1151,10 +1172,10 @@ function PracticeApp() {
     if (isSessionActive) {
       interval = window.setInterval(() => {
         const acc = parseInt(
-          localStorage.getItem("Mousi9ti_session_accumulated") || "0",
+          appStorage.getItem("Mousi9ti_session_accumulated") || "0",
           10,
         );
-        const startStr = localStorage.getItem("Mousi9ti_session_start_time");
+        const startStr = appStorage.getItem("Mousi9ti_session_start_time");
         if (startStr) {
           const elapsed = Math.floor(
             (Date.now() - parseInt(startStr, 10)) / 1000,
@@ -1172,17 +1193,17 @@ function PracticeApp() {
     if (!isSessionActive) return;
     flushTaskAttribution(Date.now());
     const accumulated = Number(
-      localStorage.getItem("Mousi9ti_session_accumulated") || "0",
+      appStorage.getItem("Mousi9ti_session_accumulated") || "0",
     );
     const startedAt = Number(
-      localStorage.getItem("Mousi9ti_session_start_time") || Date.now(),
+      appStorage.getItem("Mousi9ti_session_start_time") || Date.now(),
     );
     const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
     const pausedDuration = accumulated + elapsed;
 
-    localStorage.setItem("Mousi9ti_session_is_active", "false");
-    localStorage.removeItem("Mousi9ti_session_start_time");
-    localStorage.setItem(
+    appStorage.setItem("Mousi9ti_session_is_active", "false");
+    appStorage.removeItem("Mousi9ti_session_start_time");
+    appStorage.setItem(
       "Mousi9ti_session_accumulated",
       pausedDuration.toString(),
     );
@@ -1208,10 +1229,10 @@ function PracticeApp() {
     if (isSessionActive) return true;
     if (!sessionInstrumentRef.current) {
       sessionInstrumentRef.current = activeInstrument;
-      localStorage.setItem("Mousi9ti_session_instrument", activeInstrument);
+      appStorage.setItem("Mousi9ti_session_instrument", activeInstrument);
     }
-    localStorage.setItem("Mousi9ti_session_is_active", "true");
-    localStorage.setItem("Mousi9ti_session_start_time", Date.now().toString());
+    appStorage.setItem("Mousi9ti_session_is_active", "true");
+    appStorage.setItem("Mousi9ti_session_start_time", Date.now().toString());
     setIsSessionActive(true);
     return true;
   };
@@ -1317,10 +1338,10 @@ function PracticeApp() {
   const handleEndSession = useCallback(() => {
     const now = Date.now();
     const accumulated = Number(
-      localStorage.getItem("Mousi9ti_session_accumulated") || "0",
+      appStorage.getItem("Mousi9ti_session_accumulated") || "0",
     );
     const startedAt = Number(
-      localStorage.getItem("Mousi9ti_session_start_time") || now,
+      appStorage.getItem("Mousi9ti_session_start_time") || now,
     );
     const durationSeconds = isSessionActive
       ? accumulated + Math.max(0, Math.floor((now - startedAt) / 1000))
@@ -1330,11 +1351,11 @@ function PracticeApp() {
     if (durationSeconds === 0) {
       setIsDailyRoutineActive(false);
       // Nothing to log, just clean up
-      localStorage.removeItem("Mousi9ti_session_is_active");
-      localStorage.removeItem("Mousi9ti_session_start_time");
-      localStorage.removeItem("Mousi9ti_session_accumulated");
-      localStorage.removeItem("Mousi9ti_session_instrument");
-      localStorage.removeItem("Mousi9ti_task_session_id");
+      appStorage.removeItem("Mousi9ti_session_is_active");
+      appStorage.removeItem("Mousi9ti_session_start_time");
+      appStorage.removeItem("Mousi9ti_session_accumulated");
+      appStorage.removeItem("Mousi9ti_session_instrument");
+      appStorage.removeItem("Mousi9ti_task_session_id");
       sessionInstrumentRef.current = null;
       setIsSessionActive(false);
       setActiveSessionDuration(0);
@@ -1366,9 +1387,9 @@ function PracticeApp() {
     };
 
     openSessionReview(newSession);
-    localStorage.setItem("Mousi9ti_session_is_active", "false");
-    localStorage.removeItem("Mousi9ti_session_start_time");
-    localStorage.setItem(
+    appStorage.setItem("Mousi9ti_session_is_active", "false");
+    appStorage.removeItem("Mousi9ti_session_start_time");
+    appStorage.setItem(
       "Mousi9ti_session_accumulated",
       durationSeconds.toString(),
     );
@@ -1429,7 +1450,7 @@ function PracticeApp() {
 
   // Clear data
   const handleClearData = () => {
-    localStorage.clear();
+    appStorage.clear();
     window.location.reload();
   };
 
@@ -1452,12 +1473,12 @@ function PracticeApp() {
         }) => task,
       ),
     );
-    localStorage.removeItem("Mousi9ti_task_active_segment");
+    appStorage.removeItem("Mousi9ti_task_active_segment");
     taskSegmentRef.current = null;
     if (isSessionActive && activeTaskId) {
       const startedAt = Date.now();
       const sessionId =
-        localStorage.getItem("Mousi9ti_task_session_id") ||
+        appStorage.getItem("Mousi9ti_task_session_id") ||
         `task-session-${startedAt}`;
       const task = practiceTasks.find((item) => item.id === activeTaskId);
       if (
@@ -1470,7 +1491,7 @@ function PracticeApp() {
           sessionId,
           instrument: normalizeInstrument(task.instrument),
         };
-        localStorage.setItem(
+        appStorage.setItem(
           "Mousi9ti_task_active_segment",
           JSON.stringify(taskSegmentRef.current),
         );
@@ -1482,7 +1503,7 @@ function PracticeApp() {
   const handleClearSavedChords = () => {
     clearCustomChords();
     clearSavedChordSelections();
-    localStorage.removeItem("Mousi9ti_saved_progressions");
+    appStorage.removeItem("Mousi9ti_saved_progressions");
     window.dispatchEvent(new Event("mousi9ti-saved-progressions-cleared"));
   };
 
@@ -1924,6 +1945,18 @@ function PracticeApp() {
     return <NotFoundPage />;
   }
 
+  if (route.accountFlow) {
+    return (
+      <SettingsContext.Provider value={settings}>
+        <AccountAuthPage
+          flow={route.accountFlow}
+          onFlowChange={navigateAccountFlow}
+          onBackToStudio={returnToStudio}
+        />
+      </SettingsContext.Provider>
+    );
+  }
+
   return (
     <SettingsContext.Provider value={settings}>
       <div className="min-h-screen bg-background text-on-background flex flex-col antialiased selection:bg-primary/30 selection:text-on-surface">
@@ -1936,14 +1969,18 @@ function PracticeApp() {
           onToggleSidebar={() => {
             setIsSidebarCollapsed((collapsed) => {
               const nextCollapsed = !collapsed;
-              localStorage.setItem(
+              appStorage.setItem(
                 "Mousi9ti_sidebar_collapsed",
                 String(nextCollapsed),
               );
               return nextCollapsed;
             });
           }}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSettings={(tab) => {
+            setSettingsStartTab(tab ?? "general");
+            setIsSettingsOpen(true);
+          }}
+          onOpenAccountPage={() => navigateAccountFlow("signIn")}
           streakDays={streak.currentStreak}
           graceActive={streak.graceDaysUsed > 0}
           searchQuery={searchQuery}
@@ -2139,6 +2176,7 @@ function PracticeApp() {
         {/* Settings Modal */}
         <SettingsModal
           isOpen={isSettingsOpen}
+          initialTab={settingsStartTab}
           onClose={() => setIsSettingsOpen(false)}
           canOpenReleaseAnnouncement={
             releaseAnnouncementStatus.canOpen && Boolean(currentRelease)
@@ -2148,6 +2186,7 @@ function PracticeApp() {
             setIsSettingsOpen(false);
             setActiveTab("updates");
           }}
+          onOpenAuthPage={navigateAccountFlow}
           settings={settings}
           onUpdateSettings={handleUpdateSettings}
           onExportData={handleExportData}
@@ -2204,11 +2243,11 @@ function PracticeApp() {
               setSessions(getSavedSessions());
               setStreak(getSavedStreak());
               setIsDailyRoutineActive(false);
-              localStorage.removeItem("Mousi9ti_session_is_active");
-              localStorage.removeItem("Mousi9ti_session_start_time");
-              localStorage.removeItem("Mousi9ti_session_accumulated");
-              localStorage.removeItem("Mousi9ti_session_instrument");
-              localStorage.removeItem("Mousi9ti_active_task_id");
+              appStorage.removeItem("Mousi9ti_session_is_active");
+              appStorage.removeItem("Mousi9ti_session_start_time");
+              appStorage.removeItem("Mousi9ti_session_accumulated");
+              appStorage.removeItem("Mousi9ti_session_instrument");
+              appStorage.removeItem("Mousi9ti_active_task_id");
               sessionInstrumentRef.current = null;
               setActiveTaskId(null);
               setIsSessionActive(false);

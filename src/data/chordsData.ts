@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import {
   ChordDefinition,
   GuitarVoicing,
@@ -16599,12 +16600,12 @@ export interface CustomChord {
 const CUSTOM_CHORDS_KEY = "Mousi9ti_custom_chords_v1";
 
 export function getCustomChords(): CustomChord[] {
-  if (typeof localStorage === "undefined") {
+  if (typeof appStorage === "undefined") {
     return [];
   }
 
   try {
-    const raw = localStorage.getItem(CUSTOM_CHORDS_KEY);
+    const raw = appStorage.getItem(CUSTOM_CHORDS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as CustomChord[];
     return Array.isArray(parsed) ? parsed : [];
@@ -16615,19 +16616,19 @@ export function getCustomChords(): CustomChord[] {
 }
 
 export function clearCustomChords(): void {
-  if (typeof localStorage === "undefined") return;
+  if (typeof appStorage === "undefined") return;
 
-  localStorage.removeItem(CUSTOM_CHORDS_KEY);
+  appStorage.removeItem(CUSTOM_CHORDS_KEY);
   window.dispatchEvent(new CustomEvent("mousi9ti-custom-chords-changed"));
 }
 
 export function saveCustomChord(chord: CustomChord): void {
-  if (typeof localStorage === "undefined") return;
+  if (typeof appStorage === "undefined") return;
 
   try {
     const existing = getCustomChords();
     const updated = [...existing, chord];
-    localStorage.setItem(CUSTOM_CHORDS_KEY, JSON.stringify(updated));
+    appStorage.setItem(CUSTOM_CHORDS_KEY, JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent("mousi9ti-custom-chords-changed"));
   } catch (error) {
     console.error("Failed to save custom chord", error);
@@ -16732,9 +16733,9 @@ export function importCustomChords(
     }
   });
 
-  if (typeof localStorage !== "undefined" && imported.length > 0) {
+  if (typeof appStorage !== "undefined" && imported.length > 0) {
     const updated = [...getCustomChords(), ...imported];
-    localStorage.setItem(CUSTOM_CHORDS_KEY, JSON.stringify(updated));
+    appStorage.setItem(CUSTOM_CHORDS_KEY, JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent("mousi9ti-custom-chords-changed"));
   }
 
@@ -16742,11 +16743,11 @@ export function importCustomChords(
 }
 
 export function deleteCustomChord(id: string): void {
-  if (typeof localStorage === "undefined") return;
+  if (typeof appStorage === "undefined") return;
 
   try {
     const existing = getCustomChords();
-    localStorage.setItem(
+    appStorage.setItem(
       CUSTOM_CHORDS_KEY,
       JSON.stringify(existing.filter((chord) => chord.id !== id)),
     );

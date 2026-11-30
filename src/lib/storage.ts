@@ -1,3 +1,4 @@
+import { appStorage } from "./localFirstStorage";
 import {
   AppSettings,
   DashboardWidgetLayout,
@@ -103,7 +104,7 @@ const DEFAULT_DASHBOARD_LAYOUT: DashboardLayoutData = {
 
 export function getSavedDashboardLayout(): DashboardLayoutData {
   try {
-    const rawV2 = localStorage.getItem(STORAGE_KEYS.DASHBOARD_LAYOUT_V2);
+    const rawV2 = appStorage.getItem(STORAGE_KEYS.DASHBOARD_LAYOUT_V2);
     if (rawV2) {
       const data = JSON.parse(rawV2) as DashboardLayoutData;
       // Sanitize/migrate V2 data if it still contains split fretboard or piano
@@ -193,7 +194,7 @@ export function getSavedDashboardLayout(): DashboardLayoutData {
     }
 
     // Fallback and migrate from V1
-    const rawV1 = localStorage.getItem(STORAGE_KEYS.DASHBOARD_LAYOUT);
+    const rawV1 = appStorage.getItem(STORAGE_KEYS.DASHBOARD_LAYOUT);
     if (rawV1) {
       const savedV1 = JSON.parse(rawV1);
       if (Array.isArray(savedV1)) {
@@ -272,7 +273,7 @@ export function getSavedDashboardLayout(): DashboardLayoutData {
 
 export function saveDashboardLayout(layout: DashboardLayoutData): void {
   try {
-    localStorage.setItem(
+    appStorage.setItem(
       STORAGE_KEYS.DASHBOARD_LAYOUT_V2,
       JSON.stringify(layout),
     );
@@ -291,7 +292,7 @@ export function getTodayDateString(): string {
 
 export function getSavedSettings(): AppSettings {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+    const raw = appStorage.getItem(STORAGE_KEYS.SETTINGS);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw);
 
@@ -320,7 +321,7 @@ export function getSavedSettings(): AppSettings {
 export function saveSettings(settings: AppSettings): void {
   try {
     migrateInstrumentData();
-    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+    appStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
   } catch (e) {
     console.error("Failed to save settings", e);
   }
@@ -328,7 +329,7 @@ export function saveSettings(settings: AppSettings): void {
 
 export function getSavedTimerPreferences(): UserTimerPreferences {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.TIMER_PREFERENCES);
+    const raw = appStorage.getItem(STORAGE_KEYS.TIMER_PREFERENCES);
     if (!raw) return DEFAULT_TIMER_PREFERENCES;
     return { ...DEFAULT_TIMER_PREFERENCES, ...JSON.parse(raw) };
   } catch (e) {
@@ -338,7 +339,7 @@ export function getSavedTimerPreferences(): UserTimerPreferences {
 }
 
 export function saveTimerPreferences(preferences: UserTimerPreferences): void {
-  localStorage.setItem(
+  appStorage.setItem(
     STORAGE_KEYS.TIMER_PREFERENCES,
     JSON.stringify(preferences),
   );
@@ -346,7 +347,7 @@ export function saveTimerPreferences(preferences: UserTimerPreferences): void {
 
 export function getSavedTaskAttributions(): TaskTimeAttribution[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.TASK_TIME_ATTRIBUTIONS);
+    const raw = appStorage.getItem(STORAGE_KEYS.TASK_TIME_ATTRIBUTIONS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -363,7 +364,7 @@ export function saveTaskAttribution(attribution: TaskTimeAttribution): void {
   const updated = [...existing];
   if (index >= 0) updated[index] = normalized;
   else updated.unshift(normalized);
-  localStorage.setItem(
+  appStorage.setItem(
     STORAGE_KEYS.TASK_TIME_ATTRIBUTIONS,
     JSON.stringify(updated.slice(0, 5000)),
   );
@@ -385,7 +386,7 @@ export function replaceTaskAttributionsForSession(
     ),
   );
   const existing = saved.filter((item) => item.sessionId !== sessionId);
-  localStorage.setItem(
+  appStorage.setItem(
     STORAGE_KEYS.TASK_TIME_ATTRIBUTIONS,
     JSON.stringify([...normalized, ...existing].slice(0, 5000)),
   );
@@ -393,7 +394,7 @@ export function replaceTaskAttributionsForSession(
 
 export function getSavedChordSelections(): ChordSelection[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.CHORD_SELECTIONS);
+    const raw = appStorage.getItem(STORAGE_KEYS.CHORD_SELECTIONS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -405,7 +406,7 @@ export function getSavedChordSelections(): ChordSelection[] {
 
 export function saveChordSelections(chords: ChordSelection[]): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.CHORD_SELECTIONS, JSON.stringify(chords));
+    appStorage.setItem(STORAGE_KEYS.CHORD_SELECTIONS, JSON.stringify(chords));
   } catch (e) {
     console.error("Failed to save chord selections", e);
   }
@@ -413,7 +414,7 @@ export function saveChordSelections(chords: ChordSelection[]): void {
 
 export function clearSavedChordSelections(): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.CHORD_SELECTIONS, "[]");
+    appStorage.setItem(STORAGE_KEYS.CHORD_SELECTIONS, "[]");
     window.dispatchEvent(new Event("mousi9ti-chord-selections-changed"));
   } catch (e) {
     console.error("Failed to clear chord selections", e);
@@ -428,12 +429,12 @@ export function clearSavedStatsData(): void {
     STORAGE_KEYS.PRACTICE_ACTIVITIES,
     STORAGE_KEYS.TASK_TIME_ATTRIBUTIONS,
     "fretmaster_streak_v1",
-  ].forEach((key) => localStorage.removeItem(key));
+  ].forEach((key) => appStorage.removeItem(key));
 }
 
 export function getSavedSessions(): Session[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.SESSIONS);
+    const raw = appStorage.getItem(STORAGE_KEYS.SESSIONS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -447,12 +448,12 @@ export function saveSession(session: Session): void {
   try {
     const existing = getSavedSessions();
     const index = existing.findIndex((s) => s.id === session.id);
-    const activeInstrument = localStorage.getItem(
+    const activeInstrument = appStorage.getItem(
       "Mousi9ti_session_instrument",
     );
     const restored =
-      localStorage.getItem("Mousi9ti_session_is_active") === "true" ||
-      Number(localStorage.getItem("Mousi9ti_session_accumulated")) > 0;
+      appStorage.getItem("Mousi9ti_session_is_active") === "true" ||
+      Number(appStorage.getItem("Mousi9ti_session_accumulated")) > 0;
     const normalized = normalizeInstrumentRecord(
       session,
       existing[index] ??
@@ -468,7 +469,7 @@ export function saveSession(session: Session): void {
     } else {
       updated = [normalized, ...existing];
     }
-    localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(updated));
+    appStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(updated));
     recordPracticeDay(session.date, Math.round(session.durationSeconds / 60));
   } catch (e) {
     console.error("Failed to save session", e);
@@ -548,7 +549,7 @@ export function getTaskDurationSeconds(text: string): number {
 
 export function getSavedTaskActivities(): TaskActivity[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.TASK_ACTIVITIES);
+    const raw = appStorage.getItem(STORAGE_KEYS.TASK_ACTIVITIES);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -594,7 +595,7 @@ export function recordTaskActivity(
       plannedDurationSeconds: metadata.durationSeconds,
     };
     const activities = [activity, ...getSavedTaskActivities()].slice(0, 2000);
-    localStorage.setItem(
+    appStorage.setItem(
       STORAGE_KEYS.TASK_ACTIVITIES,
       JSON.stringify(activities),
     );
@@ -620,7 +621,7 @@ export function removeTaskCompletion(taskId: string): void {
         ),
     );
     if (remaining.length === activities.length) return;
-    localStorage.setItem(
+    appStorage.setItem(
       STORAGE_KEYS.TASK_ACTIVITIES,
       JSON.stringify(remaining),
     );
@@ -651,7 +652,7 @@ export function purgeTaskActivities(taskId: string): void {
       (activity) => !(activity.taskId === taskId && activity.date === today),
     );
     if (remaining.length === activities.length) return;
-    localStorage.setItem(
+    appStorage.setItem(
       STORAGE_KEYS.TASK_ACTIVITIES,
       JSON.stringify(remaining),
     );
@@ -662,7 +663,7 @@ export function purgeTaskActivities(taskId: string): void {
 
 export function getSavedPracticeActivities(): PracticeActivity[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.PRACTICE_ACTIVITIES);
+    const raw = appStorage.getItem(STORAGE_KEYS.PRACTICE_ACTIVITIES);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -682,7 +683,7 @@ export function recordPracticeActivity(
     date: activity.date || getTodayDateString(),
   });
   const activities = [saved, ...getSavedPracticeActivities()].slice(0, 3000);
-  localStorage.setItem(
+  appStorage.setItem(
     STORAGE_KEYS.PRACTICE_ACTIVITIES,
     JSON.stringify(activities),
   );
@@ -712,9 +713,9 @@ export function getSavedStreak(): StreakData {
   };
 
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.STREAK);
+    const raw = appStorage.getItem(STORAGE_KEYS.STREAK);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(defaultStreak));
+      appStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(defaultStreak));
       return defaultStreak;
     }
 
@@ -746,7 +747,7 @@ function applyStreakDecay(data: StreakData, today: string): StreakData {
       graceDaysUsed: 0,
       lastVisitDate: today,
     };
-    localStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(updated));
+    appStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(updated));
     return updated;
   }
 
@@ -782,19 +783,19 @@ function applyStreakDecay(data: StreakData, today: string): StreakData {
     graceDaysUsed,
   };
 
-  localStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(updated));
+  appStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(updated));
   return updated;
 }
 
 /**
  * Called when a session is saved. This is the ONLY place the streak increments.
- * Reads raw localStorage to avoid the decay recalculation race condition.
+ * Reads raw appStorage to avoid the decay recalculation race condition.
  */
 export function recordPracticeDay(dateStr: string, durationMin: number): void {
   try {
     // Read raw streak data — do NOT go through getSavedStreak() to avoid
     // the decay logic resetting the streak before we can increment it.
-    const raw = localStorage.getItem(STORAGE_KEYS.STREAK);
+    const raw = appStorage.getItem(STORAGE_KEYS.STREAK);
     const streak: StreakData = raw
       ? JSON.parse(raw)
       : {
@@ -834,7 +835,7 @@ export function recordPracticeDay(dateStr: string, durationMin: number): void {
 
     streak.history = history.slice(-90); // keep 90 days
     streak.lastVisitDate = dateStr;
-    localStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(streak));
+    appStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(streak));
   } catch (e) {
     console.error("Failed to record practice day", e);
   }

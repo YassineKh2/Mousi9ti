@@ -8,16 +8,56 @@ import React, {
   useState,
 } from "react";
 import { getAccountConfiguration } from "../lib/authConfig";
+import type { SyncStatus } from "../lib/syncEngine";
 
 export type AccountStatus =
   "guest" | "initializing" | "authenticated" | "unavailable";
+export interface SyncPreview {
+  localCollections: { key: string; entries: number; bytes: number }[];
+  localBytes: number;
+  remoteCollections: { key: string; revision: number; deleted: boolean; bytes: number }[];
+  remoteHasMore: boolean;
+  accountWorkspaceCollections: { key: string; entries: number; bytes: number }[];
+  accountWorkspacePending: number;
+}
+export interface SyncConflictSummary {
+  id: string;
+  recordId: string;
+  revision: number;
+  deleted: boolean;
+  archivedAt: number;
+  value: string | null;
+  local: boolean;
+}
 export interface AccountState {
   status: AccountStatus;
   message?: string;
-  identity?: { email: string | null; name: string | null };
+  identity?: { ownerId: string; email: string | null; name: string | null };
   signIn?: () => Promise<void>;
+  passwordSignIn?: (
+    flow: "signIn" | "signUp" | "reset" | "reset-verification",
+    email: string,
+    password?: string,
+    code?: string,
+  ) => Promise<boolean>;
   signOut?: () => Promise<void>;
   retry?: () => void;
+  workspaceSelected?: boolean;
+  syncEnabled?: boolean;
+  syncStatus?: SyncStatus;
+  pendingCount?: number;
+  lastSyncedAt?: number | null;
+  previewSync?: () => Promise<SyncPreview>;
+  startSync?: (migrateDeviceData: boolean) => Promise<void>;
+  pauseSync?: () => void;
+  resumeSync?: () => Promise<void>;
+  resumeSavedWorkspace?: () => Promise<void>;
+  switchToGuestWorkspace?: () => void;
+  loadConflicts?: () => Promise<SyncConflictSummary[]>;
+  restoreConflict?: (conflict: SyncConflictSummary) => Promise<void>;
+  hasMigrationRecovery?: boolean;
+  downloadMigrationRecovery?: () => void;
+  requiresWorkspaceSwitchConfirmation?: boolean;
 }
 
 const unavailable: AccountState = {
@@ -62,6 +102,8 @@ export function OptionalAccounts({ children }: { children: React.ReactNode }) {
       : { status: "initializing" },
   );
   const [connectionVersion, setConnectionVersion] = useState(0);
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
+  const [storageError, setStorageError] = useState<string>();
   const retry = () => {
     setAccount({ status: "initializing" });
     setConnectionVersion((version) => version + 1);
@@ -86,11 +128,36 @@ export function OptionalAccounts({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [configuration, connectionVersion]);
 
+  useEffect(() => {
+    const remountWorkspace = () => setWorkspaceVersion((version) => version + 1);
+    window.addEventListener("mousi9ti:workspace-changed", remountWorkspace);
+    window.addEventListener("mousi9ti:remote-data-changed", remountWorkspace);
+    return () => {
+      window.removeEventListener("mousi9ti:workspace-changed", remountWorkspace);
+      window.removeEventListener("mousi9ti:remote-data-changed", remountWorkspace);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleStorageError = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: string }>).detail?.message;
+      if (message) setStorageError(message);
+    };
+    window.addEventListener("mousi9ti:storage-error", handleStorageError);
+    return () => window.removeEventListener("mousi9ti:storage-error", handleStorageError);
+  }, []);
+
   return (
     <AccountContext.Provider
       value={{ ...account, retry: configuration.enabled ? retry : undefined }}
     >
-      {children}
+      <React.Fragment key={workspaceVersion}>{children}</React.Fragment>
+      {storageError && (
+        <div role="alert" className="fixed inset-x-4 bottom-4 z-100 mx-auto flex max-w-xl items-start justify-between gap-4 rounded border border-error/40 bg-surface-container-high p-4 text-sm text-on-surface shadow-xl">
+          <span>{storageError}</span>
+          <button type="button" className="shrink-0 underline" onClick={() => setStorageError(undefined)}>Dismiss</button>
+        </div>
+      )}
       {configuration.enabled && (
         <AccountErrorBoundary key={connectionVersion} onFailure={setAccount}>
           <Suspense fallback={null}>

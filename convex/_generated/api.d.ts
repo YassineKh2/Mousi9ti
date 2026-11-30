@@ -17,6 +17,7 @@ import type * as account from "../account.js";
 import type * as auth from "../auth.js";
 import type * as http from "../http.js";
 import type * as lib_requireAccount from "../lib/requireAccount.js";
+import type * as sync from "../sync.js";
 
 /**
  * A utility for referencing Convex functions in your app's API.
@@ -31,6 +32,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   http: typeof http;
   "lib/requireAccount": typeof lib_requireAccount;
+  sync: typeof sync;
 }>;
 export declare const api: FilterApi<
   typeof fullApi,

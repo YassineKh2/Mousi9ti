@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, {
   useState,
   useEffect,
@@ -1013,7 +1014,7 @@ export const BuilderPage: React.FC<BuilderPageProps> = ({ settings }) => {
   const [isSavedModalOpen, setIsSavedModalOpen] = useState(false);
 
   useEffect(() => {
-    const loaded = localStorage.getItem("Mousi9ti_saved_progressions");
+    const loaded = appStorage.getItem("Mousi9ti_saved_progressions");
     if (loaded) {
       try {
         setSavedProgressions(JSON.parse(loaded));
@@ -1058,7 +1059,7 @@ export const BuilderPage: React.FC<BuilderPageProps> = ({ settings }) => {
 
     const nextSaved = [newProgression, ...savedProgressions];
     setSavedProgressions(nextSaved);
-    localStorage.setItem(
+    appStorage.setItem(
       "Mousi9ti_saved_progressions",
       JSON.stringify(nextSaved),
     );
@@ -1078,7 +1079,7 @@ export const BuilderPage: React.FC<BuilderPageProps> = ({ settings }) => {
       p.id === id ? { ...p, name: newName, updatedAt: Date.now() } : p,
     );
     setSavedProgressions(nextSaved);
-    localStorage.setItem(
+    appStorage.setItem(
       "Mousi9ti_saved_progressions",
       JSON.stringify(nextSaved),
     );
@@ -1087,7 +1088,7 @@ export const BuilderPage: React.FC<BuilderPageProps> = ({ settings }) => {
   const handleDeleteProgression = (id: string) => {
     const nextSaved = savedProgressions.filter((p) => p.id !== id);
     setSavedProgressions(nextSaved);
-    localStorage.setItem(
+    appStorage.setItem(
       "Mousi9ti_saved_progressions",
       JSON.stringify(nextSaved),
     );

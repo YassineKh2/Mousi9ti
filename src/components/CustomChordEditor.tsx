@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -128,7 +129,7 @@ export const CustomChordEditor: React.FC<CustomChordEditorProps> = ({
   const [showDesignerInfo, setShowDesignerInfo] = useState(false);
   const [showDesignerPrompt, setShowDesignerPrompt] = useState(
     () =>
-      localStorage.getItem("Mousi9ti_custom_chord_designer_prompt_seen") !==
+      appStorage.getItem("Mousi9ti_custom_chord_designer_prompt_seen") !==
       "true",
   );
   const [designerPromptPosition, setDesignerPromptPosition] = useState<{
@@ -683,7 +684,7 @@ export const CustomChordEditor: React.FC<CustomChordEditorProps> = ({
                   type="button"
                   ref={designerHelpButtonRef}
                   onClick={() => {
-                    localStorage.setItem(
+                    appStorage.setItem(
                       "Mousi9ti_custom_chord_designer_prompt_seen",
                       "true",
                     );

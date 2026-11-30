@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Session,
@@ -460,7 +461,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({
     let savedTasks: PracticeTask[] = [];
     try {
       const parsed: unknown = JSON.parse(
-        localStorage.getItem("mous9iti_tasks") || "[]",
+        appStorage.getItem("mous9iti_tasks") || "[]",
       );
       if (Array.isArray(parsed))
         savedTasks = filterStatisticsRecords(parsed, scope);
@@ -564,7 +565,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({
   const tasksByWeekday = new Map<string, PracticeTask[]>();
   try {
     const schedule: unknown = JSON.parse(
-      localStorage.getItem("mous9iti_weekly_schedule") || "[]",
+      appStorage.getItem("mous9iti_weekly_schedule") || "[]",
     );
     if (Array.isArray(schedule)) {
       schedule.forEach((day) => {
@@ -593,7 +594,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({
   let todayTasks: PracticeTask[] | null = null;
   try {
     const parsed: unknown = JSON.parse(
-      localStorage.getItem("mous9iti_tasks") || "[]",
+      appStorage.getItem("mous9iti_tasks") || "[]",
     );
     if (Array.isArray(parsed))
       todayTasks = filterStatisticsRecords(parsed, scope);

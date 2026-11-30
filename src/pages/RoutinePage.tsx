@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -1403,7 +1404,7 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
       return;
     }
     try {
-      const rawStreak = localStorage.getItem("fretmaster_streak_v1");
+      const rawStreak = appStorage.getItem("fretmaster_streak_v1");
       if (rawStreak) {
         setStreakData(JSON.parse(rawStreak));
       }
@@ -1421,7 +1422,7 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
   }, [activeSessionDuration, isSessionActive]);
 
   const [weeklySchedule, setWeeklySchedule] = useState<DayBlueprint[]>(() => {
-    const saved = localStorage.getItem("mous9iti_weekly_schedule");
+    const saved = appStorage.getItem("mous9iti_weekly_schedule");
     const templateInstrument =
       quickStartInstrument === "guitar" ||
       quickStartInstrument === "piano" ||
@@ -1507,7 +1508,7 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
       );
     }
 
-    const savedDailyTasks = localStorage.getItem("mous9iti_tasks");
+    const savedDailyTasks = appStorage.getItem("mous9iti_tasks");
     if (!savedDailyTasks) return schedule;
     try {
       const parsedTasks = JSON.parse(savedDailyTasks);
@@ -1581,15 +1582,15 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
     isCurrentWeek &&
     getStartOfDay(activeDayDate.getTime()) === getStartOfDay(Date.now());
 
-  // Sync state to localStorage
+  // Sync state to appStorage
   useEffect(() => {
     if (hasIncomingPracticeTasks) return;
-    localStorage.setItem(
+    appStorage.setItem(
       "mous9iti_weekly_schedule",
       JSON.stringify(weeklySchedule),
     );
     if (activeDay?.day === getTodayCode() && isActiveDayToday) {
-      localStorage.setItem(
+      appStorage.setItem(
         "mous9iti_routine",
         JSON.stringify(
           allActiveDayTasks.map((t) => ({
@@ -1604,7 +1605,7 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
           })),
         ),
       );
-      localStorage.setItem("mous9iti_tasks", JSON.stringify(allActiveDayTasks));
+      appStorage.setItem("mous9iti_tasks", JSON.stringify(allActiveDayTasks));
     }
   }, [
     weeklySchedule,

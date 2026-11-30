@@ -1,4 +1,60 @@
-import { defineSchema } from "convex/server";
+import { defineSchema, defineTable } from "convex/server";
 import { authTables } from "@convex-dev/auth/server";
+import { v } from "convex/values";
 
-export default defineSchema({ ...authTables });
+const syncRecordId = v.union(
+	v.literal("Mousi9ti_settings_v1"),
+	v.literal("Mousi9ti_timer_preferences_v1"),
+	v.literal("Mousi9ti_dashboard_layout_v1"),
+	v.literal("Mousi9ti_dashboard_layout_v2"),
+	v.literal("Mousi9ti_sessions_v1"),
+	v.literal("Mousi9ti_streak_v1"),
+	v.literal("fretmaster_streak_v1"),
+	v.literal("Mousi9ti_task_activities_v1"),
+	v.literal("Mousi9ti_practice_activities_v1"),
+	v.literal("Mousi9ti_task_time_attributions_v1"),
+	v.literal("Mousi9ti_chord_selections_v1"),
+	v.literal("Mousi9ti_custom_chords_v1"),
+	v.literal("Mousi9ti_saved_progressions"),
+	v.literal("mous9iti_tasks"),
+	v.literal("mous9iti_weekly_schedule"),
+	v.literal("mous9iti_custom_tags"),
+);
+
+export default defineSchema({
+	...authTables,
+	syncRecords: defineTable({
+		ownerId: v.id("users"),
+		recordId: syncRecordId,
+		revision: v.number(),
+		sequence: v.number(),
+		value: v.union(v.string(), v.null()),
+		deleted: v.boolean(),
+		operationId: v.string(),
+		updatedAt: v.number(),
+	})
+		.index("by_ownerId_and_recordId", ["ownerId", "recordId"])
+		.index("by_ownerId_and_sequence", ["ownerId", "sequence"]),
+	syncWorkspaces: defineTable({
+		ownerId: v.id("users"),
+		sequence: v.number(),
+	}).index("by_ownerId", ["ownerId"]),
+	syncOperationReceipts: defineTable({
+		ownerId: v.id("users"),
+		operationId: v.string(),
+		recordId: syncRecordId,
+		revision: v.number(),
+		conflict: v.boolean(),
+	}).index("by_ownerId_and_operationId", ["ownerId", "operationId"]),
+	syncConflicts: defineTable({
+		ownerId: v.id("users"),
+		recordId: syncRecordId,
+		revision: v.number(),
+		value: v.union(v.string(), v.null()),
+		deleted: v.boolean(),
+		operationId: v.string(),
+		archivedAt: v.number(),
+	})
+		.index("by_ownerId_and_recordId", ["ownerId", "recordId"])
+		.index("by_ownerId_and_archivedAt", ["ownerId", "archivedAt"]),
+});

@@ -12,6 +12,8 @@ export type ToolRoute =
   | "ear"
   | "custom-chord";
 
+export type AccountFlow = "signIn" | "signUp" | "reset";
+
 export type PageRoute = {
   path: string;
   tab: ActiveTab;
@@ -19,6 +21,7 @@ export type PageRoute = {
   description: string;
   h1: string;
   tool?: ToolRoute;
+  accountFlow?: AccountFlow;
   indexable?: boolean;
   scaleTarget?: ScaleRouteTarget;
   chordTarget?: ChordRouteTarget;
@@ -33,6 +36,33 @@ export const PAGE_ROUTES: PageRoute[] = [
       "Practice guitar, bass, and piano with Mousi9ti: explore theory, scales, and chords, use the metronome, and track your progress.",
     h1: "Your Music Practice Studio",
     indexable: true,
+  },
+  {
+    path: "/sign-in/",
+    tab: "dashboard",
+    title: "Sign In | Mousi9ti",
+    description: "Sign in to your Mousi9ti music practice workspace.",
+    h1: "Sign in to Mousi9ti",
+    accountFlow: "signIn",
+    indexable: false,
+  },
+  {
+    path: "/sign-up/",
+    tab: "dashboard",
+    title: "Create Your Account | Mousi9ti",
+    description: "Create a Mousi9ti account for your music practice workspace.",
+    h1: "Create your Mousi9ti account",
+    accountFlow: "signUp",
+    indexable: false,
+  },
+  {
+    path: "/reset-password/",
+    tab: "dashboard",
+    title: "Reset Password | Mousi9ti",
+    description: "Reset the password for your Mousi9ti account.",
+    h1: "Reset your Mousi9ti password",
+    accountFlow: "reset",
+    indexable: false,
   },
   {
     path: "/patch-notes/",
@@ -222,6 +252,14 @@ export const getPageRouteForTool = (tool: ToolRoute): PageRoute => {
   const route = PAGE_ROUTES.find((page) => page.tool === tool);
   if (!route) {
     throw new Error(`Missing page route for tool "${tool}"`);
+  }
+  return route;
+};
+
+export const getAccountRouteForFlow = (flow: AccountFlow): PageRoute => {
+  const route = PAGE_ROUTES.find((page) => page.accountFlow === flow);
+  if (!route) {
+    throw new Error(`Missing account route for flow "${flow}"`);
   }
   return route;
 };

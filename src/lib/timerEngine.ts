@@ -1,3 +1,4 @@
+import { appStorage } from "./localFirstStorage";
 type TimerStatus = "idle" | "running" | "paused" | "finished";
 
 interface TimerPersistedState {
@@ -117,7 +118,7 @@ export class TimerEngine {
 
   private loadState() {
     try {
-      const saved = localStorage.getItem(TimerEngine.STORAGE_KEY);
+      const saved = appStorage.getItem(TimerEngine.STORAGE_KEY);
       if (saved) {
         const state: TimerPersistedState = JSON.parse(saved);
         this.status = state.status;
@@ -149,7 +150,7 @@ export class TimerEngine {
         remaining: this.remaining,
         deadline: this.deadline,
       };
-      localStorage.setItem(TimerEngine.STORAGE_KEY, JSON.stringify(state));
+      appStorage.setItem(TimerEngine.STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
       console.error("Failed to save timer state", e);
     }

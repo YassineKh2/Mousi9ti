@@ -18,7 +18,10 @@ import {
   Plus,
   ChevronDown,
   Newspaper,
+  UserRound,
 } from "lucide-react";
+import { AccountPanel } from "./account/AccountPanel";
+import type { AccountFlow } from "../lib/pageRoutes";
 import { AppSettings, TaskCompletionBehavior } from "../types";
 import { GUITAR_TUNINGS } from "../data/musicTheory";
 import { APP_VERSION } from "../lib/version";
@@ -48,10 +51,12 @@ import {
 
 interface SettingsModalProps {
   isOpen: boolean;
+  initialTab?: "general" | "account";
   onClose: () => void;
   canOpenReleaseAnnouncement?: boolean;
   onOpenReleaseAnnouncement?: () => void;
   onOpenUpdates: () => void;
+  onOpenAuthPage?: (flow: AccountFlow) => void;
   settings: AppSettings;
   onUpdateSettings: (newSettings: Partial<AppSettings>) => void;
   onExportData: () => void;
@@ -76,10 +81,12 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
+  initialTab = "general",
   onClose,
   canOpenReleaseAnnouncement = false,
   onOpenReleaseAnnouncement,
   onOpenUpdates,
+  onOpenAuthPage = () => {},
   settings,
   onUpdateSettings,
   onExportData,
@@ -99,6 +106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleAutoConfigureDashboardFromTask,
 }) => {
   const [activeTab, setActiveTab] = useState("general");
+  const accountUiEnabled = import.meta.env?.VITE_ACCOUNTS_ENABLED === "true";
   const enabledInstruments = getEnabledInstruments(settings);
   const [customDurationDraft, setCustomDurationDraft] = useState(
     String(settings.taskDefaultCustomDuration),
@@ -115,6 +123,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [notificationError, setNotificationError] = useState("");
   const importFileRef = useRef<HTMLInputElement>(null);
   const importModeRef = useRef<"full" | "selected" | null>(null);
+
+  useEffect(() => {
+    if (isOpen) setActiveTab(accountUiEnabled ? initialTab : "general");
+  }, [accountUiEnabled, initialTab, isOpen]);
 
   useEffect(() => {
     setCustomDurationDraft(String(settings.taskDefaultCustomDuration));
@@ -248,7 +260,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div
           role="tablist"
           aria-label="Settings categories"
-          className="grid grid-cols-1 border-b border-outline-variant/30 bg-surface-container/40 px-3 sm:grid-cols-4 sm:px-6"
+          className={`grid border-b border-outline-variant/30 bg-surface-container/40 px-3 sm:px-6 ${accountUiEnabled ? "grid-cols-2 sm:grid-cols-5" : "grid-cols-1 sm:grid-cols-4"}`}
         >
           {[
             { id: "general", label: "General", Icon: Sliders },
@@ -260,6 +272,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Icon: Guitar,
             },
             { id: "data", label: "Data", Icon: Database },
+            ...(accountUiEnabled ? [{ id: "account", label: "Account", Icon: UserRound }] : []),
           ].map(({ id, label, compactLabel, Icon }) => (
             <button
               key={id}
@@ -292,6 +305,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           aria-labelledby={`settings-tab-${activeTab}`}
           className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5 sm:p-6"
         >
+          {activeTab === "account" && accountUiEnabled && <AccountPanel onOpenAuthPage={onOpenAuthPage} />}
           <span
             className={
               activeTab === "general"

@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   CheckCircle2,
@@ -960,7 +961,7 @@ const TaskOnboardingVideo: React.FC<{
 };
 
 export const getSavedPracticeTasks = (): PracticeTask[] => {
-  const saved = localStorage.getItem("mous9iti_tasks");
+  const saved = appStorage.getItem("mous9iti_tasks");
   if (!saved) return [];
 
   try {
@@ -969,7 +970,7 @@ export const getSavedPracticeTasks = (): PracticeTask[] => {
     const tasks = parsed.map((task: PracticeTask) =>
       withTaskCreationDate(task),
     );
-    localStorage.setItem("mous9iti_tasks", JSON.stringify(tasks));
+    appStorage.setItem("mous9iti_tasks", JSON.stringify(tasks));
     return tasks;
   } catch (error) {
     console.error("Failed to parse tasks", error);
@@ -1033,7 +1034,7 @@ export const PracticeTasksWidget: React.FC<PracticeTasksWidgetProps> = ({
 
   useEffect(() => {
     if (!controlledTasks)
-      localStorage.setItem("mous9iti_tasks", JSON.stringify(tasks));
+      appStorage.setItem("mous9iti_tasks", JSON.stringify(tasks));
   }, [tasks]);
 
   useEffect(() => {

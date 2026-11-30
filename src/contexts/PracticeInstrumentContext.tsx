@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, { createContext, useContext, useState } from "react";
 import type { PracticeInstrument } from "../types";
 import { getSavedSettings } from "../lib/storage";
@@ -14,7 +15,7 @@ export function PracticeInstrumentProvider({
   children: React.ReactNode;
 }) {
   const [activeInstrument, setInstrument] = useState<PracticeInstrument>(() => {
-    if (typeof localStorage === "undefined") return "guitar";
+    if (typeof appStorage === "undefined") return "guitar";
     migrateInstrumentData();
     return normalizeInstrument(getSavedSettings().defaultInstrument);
   });

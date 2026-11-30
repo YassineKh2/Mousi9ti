@@ -1,3 +1,4 @@
+import { appStorage } from "../lib/localFirstStorage";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -345,13 +346,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     const decision = decideAutoConfigAction({
       enabled: timerPreferences.autoConfigureDashboardFromTask,
       activeTaskId: activeTaskKey,
-      lastConfiguredTaskId: localStorage.getItem(AUTO_CONFIG_TASK_KEY),
+      lastConfiguredTaskId: appStorage.getItem(AUTO_CONFIG_TASK_KEY),
     });
 
     if (decision.nextLastConfiguredTaskId === null) {
-      localStorage.removeItem(AUTO_CONFIG_TASK_KEY);
+      appStorage.removeItem(AUTO_CONFIG_TASK_KEY);
     } else {
-      localStorage.setItem(
+      appStorage.setItem(
         AUTO_CONFIG_TASK_KEY,
         decision.nextLastConfiguredTaskId,
       );

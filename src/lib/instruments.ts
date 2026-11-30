@@ -1,3 +1,4 @@
+import { appStorage } from "./localFirstStorage";
 import type { PracticeInstrument } from "../types";
 
 const KEYS = {
@@ -39,7 +40,7 @@ function isRecord(value: unknown): value is StoredRecord {
 
 function read(key: string): unknown {
   try {
-    return JSON.parse(localStorage.getItem(key) || "null");
+    return JSON.parse(appStorage.getItem(key) || "null");
   } catch {
     return null;
   }
@@ -149,10 +150,10 @@ export function normalizeInstrumentRecord<T extends InstrumentRecord>(
 }
 
 export function migrateInstrumentData(): void {
-  const captured = localStorage.getItem(KEYS.migrationDefault);
+  const captured = appStorage.getItem(KEYS.migrationDefault);
   const fallback = isInstrument(captured) ? captured : savedDefault();
   if (!isInstrument(captured))
-    localStorage.setItem(KEYS.migrationDefault, fallback);
+    appStorage.setItem(KEYS.migrationDefault, fallback);
 
   const tasks = taskRecords();
   const taskInstruments = taskInstrumentMap(tasks);
@@ -193,8 +194,8 @@ export function migrateInstrumentData(): void {
   }
   const persist = (key: string, value: unknown) => {
     const serialized = JSON.stringify(value);
-    if (serialized !== localStorage.getItem(key))
-      localStorage.setItem(key, serialized);
+    if (serialized !== appStorage.getItem(key))
+      appStorage.setItem(key, serialized);
   };
   for (const key of [KEYS.tasks, KEYS.schedule]) {
     const value = read(key);
@@ -219,18 +220,18 @@ export function migrateInstrumentData(): void {
 
   const segment = read(KEYS.activeSegment);
   const restored =
-    localStorage.getItem("Mousi9ti_session_is_active") === "true" ||
-    Number(localStorage.getItem("Mousi9ti_session_accumulated")) > 0;
+    appStorage.getItem("Mousi9ti_session_is_active") === "true" ||
+    Number(appStorage.getItem("Mousi9ti_session_accumulated")) > 0;
   if (restored || isRecord(segment)) {
-    let instrument = localStorage.getItem(KEYS.activeInstrument);
+    let instrument = appStorage.getItem(KEYS.activeInstrument);
     if (!isInstrument(instrument)) {
-      const taskId = localStorage.getItem("Mousi9ti_active_task_id");
+      const taskId = appStorage.getItem("Mousi9ti_active_task_id");
       instrument =
         (taskId && taskInstruments.get(taskId)) ||
         (isRecord(segment) &&
           resolveLinked(segment, taskInstruments, history)) ||
         fallback;
-      localStorage.setItem(KEYS.activeInstrument, instrument);
+      appStorage.setItem(KEYS.activeInstrument, instrument);
     }
     if (isRecord(segment) && !isInstrument(segment.instrument)) {
       segment.instrument =

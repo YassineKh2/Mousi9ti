@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import { api } from "./_generated/api";
 import schema from "./schema";
+import { normalizePasswordEmail, validatePasswordRequirements } from "./auth";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -37,6 +38,18 @@ async function fixture() {
 }
 
 describe("account authentication boundary", () => {
+  it("normalizes and validates password-account emails server-side", () => {
+    expect(normalizePasswordEmail(" New.User@Example.COM ")).toBe("new.user@example.com");
+    expect(() => normalizePasswordEmail("not-an-email")).toThrow("valid email");
+    expect(() => normalizePasswordEmail(null)).toThrow("valid email");
+  });
+
+  it("enforces password length on the backend, not only in the form", () => {
+    expect(() => validatePasswordRequirements("a-secure-passphrase")).not.toThrow();
+    expect(() => validatePasswordRequirements("short")).toThrow("12 and 128");
+    expect(() => validatePasswordRequirements("x".repeat(129))).toThrow("12 and 128");
+  });
+
   it("rejects unauthenticated callers", async () => {
     const backend = convexTest(schema, modules);
     await expect(backend.mutation(api.account.current, {})).rejects.toThrow(
@@ -50,12 +63,12 @@ describe("account authentication boundary", () => {
       await data
         .identity(data.userA, data.sessionA)
         .mutation(api.account.current, {}),
-    ).toEqual({ email: "a@example.com", name: "Account A" });
+      ).toEqual({ ownerId: data.userA, email: "a@example.com", name: "Account A" });
     expect(
       await data
         .identity(data.userB, data.sessionB)
         .mutation(api.account.current, {}),
-    ).toEqual({ email: "b@example.com", name: "Account B" });
+      ).toEqual({ ownerId: data.userB, email: "b@example.com", name: "Account B" });
   });
 
   it("rejects client-supplied identity arguments rather than trusting them", async () => {
@@ -121,6 +134,10 @@ describe("account authentication boundary", () => {
       "authSessions",
       "authVerificationCodes",
       "authVerifiers",
+      "syncConflicts",
+      "syncOperationReceipts",
+      "syncRecords",
+      "syncWorkspaces",
       "users",
     ]);
   });

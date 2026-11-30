@@ -1,0 +1,57 @@
+.account-auth {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100svh;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-areas:
+    "header"
+    "stage"
+    "form"
+    "footer";
+}
+
+.account-auth__header {
+  grid-area: header;
+}
+
+.account-auth__stage {
+  grid-area: stage;
+  height: 13rem;
+  padding: 0 1.25rem;
+}
+
+.account-auth__form {
+  grid-area: form;
+}
+
+.account-auth__footer {
+  grid-area: footer;
+}
+
+@media (min-width: 40rem) {
+  .account-auth__stage {
+    height: 18rem;
+    padding: 0 2.5rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .account-auth {
+    grid-template-columns: minmax(28rem, 36rem) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+      "header stage"
+      "form stage"
+      "footer stage";
+  }
+
+  .account-auth__stage {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    height: 100svh;
+    padding: 1rem 1rem 1rem 0;
+  }
+}

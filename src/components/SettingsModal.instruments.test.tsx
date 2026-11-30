@@ -79,6 +79,13 @@ it("defaults missing available instruments to Guitar and Piano, with Bass unchec
   assertMarkup(render(), ["guitar", "piano"]);
 });
 
+it("keeps the unfinished Account tab hidden when the feature flag is unset", () => {
+  const html = render();
+  assert.doesNotMatch(html, /settings-tab-account|Continue with Google|Optional account/);
+  assert.match(html, /settings-tab-general/);
+  assert.match(html, /settings-tab-data/);
+});
+
 it("filters default buttons and disables only the last checked instrument for every combination", () => {
   for (const enabled of combinations) assertMarkup(render(enabled), enabled);
 });

@@ -1,3 +1,4 @@
+import { appStorage } from "./localFirstStorage";
 import { migrateInstrumentData } from "./instruments";
 
 export const BACKUP_CATEGORIES = [
@@ -33,10 +34,10 @@ export interface AppBackup {
 
 export function createAppBackup(): AppBackup {
   const storage: Record<string, string> = {};
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index);
+  for (let index = 0; index < appStorage.length; index += 1) {
+    const key = appStorage.key(index);
     if (key !== null) {
-      const value = localStorage.getItem(key);
+      const value = appStorage.getItem(key);
       if (value !== null) storage[key] = value;
     }
   }
@@ -122,10 +123,10 @@ export function restoreAppBackup(
   categories?: BackupCategory[],
 ): void {
   const original: Record<string, string> = {};
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index);
+  for (let index = 0; index < appStorage.length; index += 1) {
+    const key = appStorage.key(index);
     if (key !== null) {
-      const value = localStorage.getItem(key);
+      const value = appStorage.getItem(key);
       if (value !== null) original[key] = value;
     }
   }
@@ -148,16 +149,16 @@ export function restoreAppBackup(
   });
 
   try {
-    localStorage.clear();
+    appStorage.clear();
     Object.entries(restored).forEach(([key, value]) =>
-      localStorage.setItem(key, value),
+      appStorage.setItem(key, value),
     );
     migrateInstrumentData();
   } catch (error) {
     try {
-      localStorage.clear();
+      appStorage.clear();
       Object.entries(original).forEach(([key, value]) =>
-        localStorage.setItem(key, value),
+        appStorage.setItem(key, value),
       );
     } catch {
       throw new Error(
