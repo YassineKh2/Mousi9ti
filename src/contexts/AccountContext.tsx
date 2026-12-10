@@ -36,11 +36,11 @@ export interface AccountState {
   identity?: { ownerId: string; email: string | null; name: string | null };
   signIn?: () => Promise<void>;
   passwordSignIn?: (
-    flow: "signIn" | "signUp" | "reset" | "reset-verification",
+    flow: "signIn" | "signUp" | "reset" | "reset-verification" | "email-verification",
     email: string,
     password?: string,
     code?: string,
-  ) => Promise<boolean>;
+  ) => Promise<"complete" | "verification" | "error">;
   signOut?: () => Promise<void>;
   retry?: () => void;
   workspaceSelected?: boolean;

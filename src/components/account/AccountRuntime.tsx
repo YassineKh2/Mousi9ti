@@ -207,14 +207,14 @@ function AccountBridge({
       }
     };
     const passwordSignIn = async (
-      flow: "signIn" | "signUp" | "reset" | "reset-verification",
+      flow: "signIn" | "signUp" | "reset" | "reset-verification" | "email-verification",
       email: string,
       password?: string,
       code?: string,
     ) => {
       if (!navigator.onLine) {
         setMessage("Email and password authentication needs a connection. Local practice is still available.");
-        return false;
+        return "error" as const;
       }
       setMessage(undefined);
       setBusy(true);
@@ -225,17 +225,27 @@ function AccountBridge({
           params.code = code ?? "";
           params.newPassword = password ?? "";
         }
-        await actions.signIn("password", params);
-        return true;
+        if (flow === "email-verification" && code) params.code = code;
+        const result = await actions.signIn("password", params);
+        if (flow === "email-verification" && code && !result.signingIn) {
+          setMessage("The verification code is invalid or expired. Check it or request another.");
+          return "error" as const;
+        }
+        if ((flow === "signUp" || flow === "signIn" || flow === "email-verification") && !result.signingIn) {
+          return "verification" as const;
+        }
+        return "complete" as const;
       } catch (error) {
         setMessage(getRateLimitMessage(error) ?? (flow === "signUp"
-          ? "Could not create the account. Check the email and password requirements, then try again."
+          ? "Could not create the account or send a verification email. Check your details and try again."
           : flow === "reset"
-            ? "If a password account exists for that email, a reset code will be sent. Check the email or try again later."
+            ? "Could not send a reset code. If you haven't verified your email, verify it first, or try again later."
+            : flow === "email-verification"
+              ? "Could not verify your email or link this account. Check the code or contact support."
             : flow === "reset-verification"
               ? "Could not reset the password. Check the code and new password, then try again."
               : "Could not sign in. Check your email and password, then try again."));
-        return false;
+        return "error" as const;
       } finally {
         setBusy(false);
       }

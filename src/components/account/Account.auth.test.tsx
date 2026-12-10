@@ -324,6 +324,59 @@ describe("optional accounts keep the workspace local", () => {
     preserved();
   });
 
+  it("requests and submits an email verification code after signup", async () => {
+    await renderAuth("signUp");
+    await fillInput("email", "new.user@example.com");
+    await fillInput("password", "a-long-password-123");
+    await fillInput("confirmPassword", "a-long-password-123");
+    await submitEmailForm();
+    expect(container.textContent).toContain("Check your email for a verification code.");
+    expect(container.querySelector('input[name="password"]')).toBeNull();
+    await fillInput("code", "verification-code");
+    sdk.actions.signIn.mockResolvedValueOnce({ signingIn: true });
+    await submitEmailForm();
+    expect(sdk.actions.signIn).toHaveBeenLastCalledWith("password", {
+      email: "new.user@example.com", flow: "email-verification", code: "verification-code",
+    });
+    preserved();
+  });
+
+  it("resends a verification code without requiring the password", async () => {
+    await renderAuth("signUp");
+    await fillInput("email", "new.user@example.com");
+    await fillInput("password", "a-long-password-123");
+    await fillInput("confirmPassword", "a-long-password-123");
+    await submitEmailForm();
+    await click("Resend verification code");
+    expect(sdk.actions.signIn).toHaveBeenLastCalledWith("password", {
+      email: "new.user@example.com", flow: "email-verification",
+    });
+    expect(container.textContent).toContain("A new verification code was sent.");
+  });
+
+  it("allows an unverified user to request a verification code from password recovery", async () => {
+    await renderAuth();
+    await click("Forgot password?");
+    await fillInput("email", "new.user@example.com");
+    await click("Verify email first");
+    expect(sdk.actions.signIn).toHaveBeenLastCalledWith("password", {
+      email: "new.user@example.com", flow: "email-verification",
+    });
+    expect(container.textContent).toContain("Check your email for a verification code.");
+  });
+
+  it("reports an invalid verification code without signing in", async () => {
+    await renderAuth("signUp");
+    await fillInput("email", "new.user@example.com");
+    await fillInput("password", "a-long-password-123");
+    await fillInput("confirmPassword", "a-long-password-123");
+    await submitEmailForm();
+    await fillInput("code", "wrong-code");
+    await submitEmailForm();
+    expect(container.textContent).toContain("The verification code is invalid or expired.");
+    expect(container.querySelector<HTMLInputElement>('input[name="code"]')?.value).toBe("wrong-code");
+  });
+
   it("rejects mismatched signup passwords before contacting Convex Auth", async () => {
     await renderAuth();
     await click("Create account");

@@ -15,19 +15,19 @@ Sign-in alone only authenticates. It does not choose an account workspace, turn 
 
 The Account panel supports separate **Create account** and **Sign in** flows. Email is trimmed and lowercased server-side. Passwords use Convex Auth's default Scrypt hashing; the backend enforces 12–128 characters, and the browser form applies the same length limits. Passwords are sent only to Convex Auth through its supported sign-in action and are never written to application localStorage.
 
-Email verification is not configured; password sign-up accepts an unverified email address. Password reset is implemented with Convex Auth's two-step code flow and a Resend email provider, but sending is disabled until Resend is configured on the Convex backend.
+Password signup and sign-in require email verification. Resend sends a code valid for 15 minutes; until Resend is configured, password signup cannot be completed. Unverified password accounts are prompted for a code when signing in. Password reset also uses Resend and requires the email to be verified first; the reset screen offers a verification option.
 
-### Resend Password Reset Setup
+### Resend Email Setup
 
 1. Create a Resend account and verify a sender domain. Configure the domain's SPF/DKIM records as Resend instructs.
 2. Create a Resend API key with permission to send from that verified sender.
 3. In the Convex dashboard for the selected development deployment, set `RESEND_API_KEY` to that secret and `RESEND_FROM` to a sender such as `Mousi9ti <support@your-verified-domain>`.
 4. Do not put either value in `.env.local`, any `VITE_` variable, source control, or chat. These values are consumed only by `convex/auth.ts` on the server.
-5. From Studio Settings > Account > Email and password > Forgot password, request a code, then enter it with a new password. Codes expire after 15 minutes. The request response is generic and does not confirm whether the email belongs to an account.
+5. Test password signup and enter the verification code. Also test **Forgot password**, then enter its code with a new password. Codes expire after 15 minutes. The reset request response is generic and does not confirm whether the email belongs to an account.
 
 No Resend account, API key, sender domain, or credentials are configured in this repository. Requests fail safely with a setup-related error until the two Convex variables are set. No test email has been sent.
 
-Password signups are unverified and are not automatically linked to Google accounts based only on matching email. `allowDangerousEmailAccountLinking` remains disabled for Google. A user who signs up with an email/password matching a Google email can have a separate auth account and sync workspace.
+When a user adds Google sign-in with the same verified email as an existing password account, it uses the existing account and workspace. Conversely, a new password account is linked to the existing Google account only after the email code is verified. Google profiles without a verified email are rejected. The automatic link is limited to a new, empty account; existing accounts with separate data are not merged automatically. This does not migrate browser-local data or pending changes.
 
 ## Development Setup
 
@@ -51,4 +51,4 @@ On sign-out, the active account cache remains the local-only workspace; sync is 
 
 ## Verification
 
-`npm run test:auth` tests authentication and ownership in Convex's emulator. `npm run test:accounts` tests UI boundaries with mocked provider responses, including password sign-up/sign-in parameter handling. These tests are not real provider flows. Live Google login, password account creation/sign-in, credential rejection, callback/JWKS validation, and sign-out require the manual Convex/Google configuration above and remain unverified until run against a development deployment.
+`npm run test:auth` tests authentication, linking, and ownership in Convex's emulator. `npm run test:accounts` tests UI boundaries with mocked provider responses. These tests are not real provider flows. Live Google login, verification email delivery, account creation/sign-in, callback/JWKS validation, and sign-out require the manual Convex/Google/Resend configuration above and remain unverified until run against a development deployment.

@@ -68,4 +68,12 @@ export default defineSchema({
 		windowStartedAt: v.number(),
 		count: v.number(),
 	}).index("by_accountId", ["accountId"]),
+	emailVerificationRateLimits: defineTable({
+		accountId: v.id("authAccounts"),
+		windowStartedAt: v.number(),
+		count: v.number(),
+	}).index("by_accountId", ["accountId"]),
+	pendingEmailVerification: defineTable({
+		userId: v.id("users"),
+	}).index("by_userId", ["userId"]),
 });

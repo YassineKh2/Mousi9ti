@@ -2,7 +2,7 @@
 
 ## Scope and Gates
 
-Convex Auth and Google-only sign-in are implemented. The Account UI is hidden unless `VITE_ACCOUNTS_ENABLED=true`; sync itself starts disabled and requires a separate explicit choice in Studio Settings > Account. Local-only use requires no credentials or network. Signing in does not select an account workspace, upload, download, merge, or associate guest data.
+Convex Auth supports Google and verified email/password sign-in. The Account UI is hidden unless `VITE_ACCOUNTS_ENABLED=true`; sync itself starts disabled and requires a separate explicit choice in Studio Settings > Account. Local-only use requires no credentials or network. Signing in does not select an account workspace, upload, download, merge, or associate guest data.
 
 No production deployment or real migration has been run. See [Google auth setup](google-auth.md) for developer configuration.
 

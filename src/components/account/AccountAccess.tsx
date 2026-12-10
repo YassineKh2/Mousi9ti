@@ -16,7 +16,7 @@ import {
 import type { AccountState } from "../../contexts/AccountContext";
 import type { AccountFlow } from "../../lib/pageRoutes";
 
-type PasswordFlow = AccountFlow | "reset-verification";
+type PasswordFlow = AccountFlow | "reset-verification" | "email-verification";
 
 const MIN_PASSWORD_LENGTH = 12;
 // Chromatic steps that fall on black piano keys (C# D# F# G# A#).
@@ -97,7 +97,8 @@ export function AccountAccess({
 
   useEffect(() => {
     const flowMatchesRoute = passwordFlow === initialFlow ||
-      (initialFlow === "reset" && passwordFlow === "reset-verification");
+      (initialFlow === "reset" && passwordFlow === "reset-verification") ||
+      ((initialFlow === "signIn" || initialFlow === "signUp") && passwordFlow === "email-verification");
     if (!flowMatchesRoute) {
       setPasswordFlow(initialFlow);
       setPassword("");
@@ -109,7 +110,7 @@ export function AccountAccess({
 
   const changeFlow = (flow: PasswordFlow) => {
     setPasswordFlow(flow);
-    if (flow !== "reset-verification") onFlowChange(flow);
+    if (flow !== "reset-verification" && flow !== "email-verification") onFlowChange(flow);
     setPassword("");
     setConfirmPassword("");
     setResetCode("");
@@ -120,6 +121,7 @@ export function AccountAccess({
 
   const isRecovery = passwordFlow === "reset" || passwordFlow === "reset-verification";
   const isResetVerification = passwordFlow === "reset-verification";
+  const isEmailVerification = passwordFlow === "email-verification";
   const isSignUp = passwordFlow === "signUp";
   const primaryLabel = isSignUp
     ? "Create account"
@@ -127,7 +129,7 @@ export function AccountAccess({
       ? "Sign in"
       : passwordFlow === "reset"
         ? "Send reset code"
-        : "Save new password";
+        : isEmailVerification ? "Verify email" : "Save new password";
   const passwordsMatch = confirmPassword.length > 0 && confirmPassword === password;
   const passwordsDiffer = confirmPassword.length > 0 && !passwordsMatch &&
     (confirmPassword.length >= password.length || !password.startsWith(confirmPassword));
@@ -158,15 +160,18 @@ export function AccountAccess({
       return;
     }
 
-    const accepted = await account.passwordSignIn?.(
+    const result = await account.passwordSignIn?.(
       passwordFlow,
       email.trim(),
       password,
       resetCode,
     );
-    if (!accepted) return;
+    if (!result || result === "error") return;
 
-    if (passwordFlow === "reset") {
+    if (result === "verification") {
+      setPasswordFlow("email-verification");
+      setPasswordNotice("Check your email for a verification code.");
+    } else if (passwordFlow === "reset") {
       setPasswordFlow("reset-verification");
       onFlowChange("reset");
       setPasswordNotice("If a password account exists for that email, a reset code has been sent.");
@@ -263,18 +268,22 @@ export function AccountAccess({
             >
               <ArrowLeft size={14} aria-hidden="true" /> Back to sign in
             </button>
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-primary">Account recovery</p>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-primary">
+              {isEmailVerification ? "Email verification" : "Account recovery"}
+            </p>
           </div>
         )}
 
         <h1 className="font-mono text-[1.75rem] font-semibold leading-tight tracking-tight text-on-surface">
-          {passwordFlow === "signIn" ? "Welcome back" : isSignUp ? "Start your journey" : isResetVerification ? "Choose a new password" : "Reset your password"}
+          {passwordFlow === "signIn" ? "Welcome back" : isSignUp ? "Start your journey" : isEmailVerification ? "Verify your email" : isResetVerification ? "Choose a new password" : "Reset your password"}
         </h1>
         <p className="mt-3 font-mono text-[13px] leading-relaxed text-on-surface-variant">
           {passwordFlow === "signIn"
             ? "Sign in to pick up where you left off."
             : isSignUp
               ? "Create an account to carry your routines, streaks, and progress across devices."
+              : isEmailVerification
+                ? "Enter the verification code sent to your email."
               : isResetVerification
                 ? "Enter the code from your email and set a new password."
                 : "We will send a short-lived reset code to your email."}
@@ -308,9 +317,9 @@ export function AccountAccess({
             </div>
           </div>
 
-          {isResetVerification && (
+          {(isResetVerification || isEmailVerification) && (
             <div className="grid gap-2">
-              <label htmlFor={codeId} className={fieldLabelClass}>Reset code</label>
+              <label htmlFor={codeId} className={fieldLabelClass}>{isEmailVerification ? "Verification code" : "Reset code"}</label>
               <div className="relative">
                 <input
                   id={codeId}
@@ -329,7 +338,7 @@ export function AccountAccess({
             </div>
           )}
 
-          {passwordFlow !== "reset" && passwordField(isResetVerification ? "newPassword" : "password", isResetVerification ? "New password" : "Password")}
+          {passwordFlow !== "reset" && !isEmailVerification && passwordField(isResetVerification ? "newPassword" : "password", isResetVerification ? "New password" : "Password")}
           {isSignUp && (
             <div className="grid gap-2">
               <label htmlFor={confirmId} className={fieldLabelClass}>Confirm password</label>
@@ -390,7 +399,7 @@ export function AccountAccess({
 
           <button
             type="submit"
-            disabled={account.status === "initializing" || !email.trim() || (passwordFlow !== "reset" && !password) || (isResetVerification && !resetCode) || (isSignUp && !confirmPassword)}
+            disabled={account.status === "initializing" || !email.trim() || (passwordFlow !== "reset" && !isEmailVerification && !password) || ((isResetVerification || isEmailVerification) && !resetCode) || (isSignUp && !confirmPassword)}
             className="mt-1 flex min-h-12 w-full items-center justify-center gap-2.5 rounded-lg bg-primary px-4 font-mono text-sm font-bold text-on-primary shadow-lg shadow-primary/20 transition-[background-color,color,box-shadow,transform] enabled:hover:bg-primary-container enabled:hover:text-on-primary-container enabled:hover:shadow-primary/30 enabled:active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
           >
             {account.status === "initializing" ? (
@@ -406,6 +415,38 @@ export function AccountAccess({
           </button>
         </form>
 
+        {passwordFlow === "reset" && !previewOnly && (
+          <button
+            type="button"
+            className="mt-4 font-mono text-xs text-primary underline"
+            disabled={account.status === "initializing" || !email.trim()}
+            onClick={() => void (async () => {
+              const result = await account.passwordSignIn?.("email-verification", email.trim());
+              if (result === "verification") {
+                onFlowChange("signIn");
+                setPasswordFlow("email-verification");
+                setPasswordNotice("Check your email for a verification code.");
+              }
+            })()}
+          >
+            Verify email first
+          </button>
+        )}
+
+        {isEmailVerification && !previewOnly && (
+          <button
+            type="button"
+            className="mt-4 font-mono text-xs text-primary underline"
+            disabled={account.status === "initializing"}
+            onClick={() => void (async () => {
+              const result = await account.passwordSignIn?.("email-verification", email.trim());
+              if (result === "verification") setPasswordNotice("A new verification code was sent.");
+            })()}
+          >
+            Resend verification code
+          </button>
+        )}
+
         {(account.signIn || previewOnly) && !isRecovery && (
           <>
             <div className="my-5 flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.18em] text-on-surface-variant" aria-hidden="true">
@@ -417,13 +458,13 @@ export function AccountAccess({
               type="button"
               onClick={() => void account.signIn?.()}
               disabled={previewOnly || account.status === "initializing"}
-              className="flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border border-[#747775] bg-white px-4 text-sm font-medium text-[#1f1f1f] transition-colors enabled:hover:bg-[#f2f2f2] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+              className="flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border border-outline-variant/50 bg-surface-container-low px-4 font-mono text-sm font-medium text-on-surface transition-colors enabled:hover:border-primary/40 enabled:hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
             >
-              <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-                <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11c-.5 2.5-1.9 4.7-4.1 6.1v5.1h6.6c3.9-3.6 6.1-8.8 6.1-14.9z" />
-                <path fill="#34A853" d="M24 44.5c5.5 0 10.1-1.8 13.5-5l-6.6-5.1c-1.8 1.2-4.2 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3C9.2 40 16.1 44.5 24 44.5z" />
-                <path fill="#FBBC05" d="M12.6 28c-.4-1.2-.6-2.6-.6-4s.2-2.8.6-4v-5.3H5.8A20.5 20.5 0 0 0 3.5 24c0 3.3.8 6.5 2.3 9.3l6.8-5.3z" />
-                <path fill="#EA4335" d="M24 11.6c3 0 5.7 1 7.8 3l5.8-5.8C34.1 5.5 29.5 3.5 24 3.5 16.1 3.5 9.2 8 5.8 14.7l6.8 5.3c1.6-4.8 6.1-8.4 11.4-8.4z" />
+              <svg width="20" height="20" viewBox="0 0 48 48" fill="currentColor" aria-hidden="true" focusable="false">
+                <path d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11c-.5 2.5-1.9 4.7-4.1 6.1v5.1h6.6c3.9-3.6 6.1-8.8 6.1-14.9z" />
+                <path d="M24 44.5c5.5 0 10.1-1.8 13.5-5l-6.6-5.1c-1.8 1.2-4.2 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3C9.2 40 16.1 44.5 24 44.5z" />
+                <path d="M12.6 28c-.4-1.2-.6-2.6-.6-4s.2-2.8.6-4v-5.3H5.8A20.5 20.5 0 0 0 3.5 24c0 3.3.8 6.5 2.3 9.3l6.8-5.3z" />
+                <path d="M24 11.6c3 0 5.7 1 7.8 3l5.8-5.8C34.1 5.5 29.5 3.5 24 3.5 16.1 3.5 9.2 8 5.8 14.7l6.8 5.3c1.6-4.8 6.1-8.4 11.4-8.4z" />
               </svg>
               Log in with Google
             </button>
