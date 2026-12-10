@@ -252,6 +252,150 @@ body {
   }
 }
 
+/* Settings dialog */
+@keyframes settings-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes settings-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(2rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes settings-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes settings-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.25rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.settings-backdrop-enter {
+  animation: settings-backdrop-in 160ms ease-out both;
+}
+
+.settings-dialog-enter {
+  animation: settings-sheet-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.settings-panel-enter {
+  animation: settings-panel-in 180ms ease-out both;
+}
+
+@media (min-width: 40rem) {
+  .settings-dialog-enter {
+    animation: settings-dialog-in 180ms ease-out both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-backdrop-enter,
+  .settings-dialog-enter,
+  .settings-panel-enter {
+    animation: none;
+  }
+}
+
+.settings-range {
+  --settings-range-fill: 0%;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 1.75rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.settings-range:focus-visible {
+  outline: none;
+}
+
+.settings-range::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--color-primary) var(--settings-range-fill),
+    var(--color-surface-container-highest) var(--settings-range-fill)
+  );
+}
+
+.settings-range::-moz-range-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: var(--color-surface-container-highest);
+}
+
+.settings-range::-moz-range-progress {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: var(--color-primary);
+}
+
+.settings-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: -0.4375rem;
+  border: 3px solid var(--color-surface-container);
+  border-radius: 9999px;
+  background: var(--color-primary);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+  transition: transform 120ms ease;
+}
+
+.settings-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 3px solid var(--color-surface-container);
+  border-radius: 9999px;
+  background: var(--color-primary);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
+
+.settings-range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.settings-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 35%, transparent);
+}
+
+.settings-range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 35%, transparent);
+}
+
 @theme {
   --color-surface: #131313;
   --color-surface-dim: #131313;

@@ -212,3 +212,24 @@ it("keeps guitar and piano samples isolated from the default bass cache", async 
   await Promise.all(state.pending());
   assert.deepEqual(state.sources, ["acoustic_guitar_nylon", "acoustic_grand_piano", "electric_bass_finger"]);
 });
+
+it("boosts all metronome sounds without changing instrument volume", () => {
+  const Engine = audioEngine.constructor as new () => typeof audioEngine;
+  const engine = new Engine();
+  const masterValues: number[] = [];
+  const metronomeValues: number[] = [];
+  const context = { currentTime: 10 };
+  Reflect.set(engine, "ctx", context);
+  Reflect.set(engine, "masterGain", {
+    gain: { setValueAtTime: (value: number) => masterValues.push(value) },
+  });
+  Reflect.set(engine, "metronomeGain", {
+    gain: { setValueAtTime: (value: number) => metronomeValues.push(value) },
+  });
+
+  engine.setVolume(0.5);
+  engine.setVolume(0);
+
+  assert.deepEqual(masterValues, [0.5, 0]);
+  assert.deepEqual(metronomeValues, [0.75, 0]);
+});

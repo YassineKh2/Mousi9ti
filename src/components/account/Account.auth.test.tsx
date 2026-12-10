@@ -244,7 +244,7 @@ describe("optional accounts keep the workspace local", () => {
     await click("Create account");
     expect(container.querySelector('input[name="confirmPassword"]')).toBeDefined();
     const googleButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Continue with Google"),
+      (button) => button.textContent?.includes("Log in with Google"),
     );
     expect(googleButton?.disabled).toBe(true);
     expect(container.textContent).not.toContain("Account access is unavailable");
@@ -296,7 +296,11 @@ describe("optional accounts keep the workspace local", () => {
     expect(container.textContent).toContain("Welcome back");
     expect(sdk.provider.mock.lastCall?.[0].storage).toBe(sessionStorage);
     expect(sdk.provider.mock.lastCall?.[0].shouldHandleCode).toBe(false);
-    await click("Continue with Google");
+    const googleButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Log in with Google",
+    );
+    expect(googleButton?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    await click("Log in with Google");
     expect(sdk.actions.signIn).toHaveBeenCalledExactlyOnceWith("google", {
       redirectTo: "/?account=callback",
     });
@@ -443,7 +447,7 @@ describe("optional accounts keep the workspace local", () => {
   it("handles sign-in network failures without changing local data", async () => {
     sdk.actions.signIn.mockRejectedValue(new Error("network failed"));
     await renderAuth();
-    await click("Continue with Google");
+    await click("Log in with Google");
     expect(container.textContent).toContain("Google sign-in could not start");
     await click("Local practice");
     preserved();
@@ -729,7 +733,7 @@ describe("optional accounts keep the workspace local", () => {
       else await render();
       vi.useFakeTimers();
       await click(
-        operation === "signOut" ? "Sign out" : "Continue with Google",
+        operation === "signOut" ? "Sign out" : "Log in with Google",
       );
       await act(async () => {
         await vi.advanceTimersByTimeAsync(12001);

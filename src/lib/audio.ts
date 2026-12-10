@@ -14,6 +14,7 @@ class AudioEngine {
   private isMuted = false;
   private masterGain: GainNode | null = null;
   private metronomeGain: GainNode | null = null;
+  private readonly metronomeVolumeBoost = 10;
   private dryGain: GainNode | null = null;
   private wetGain: GainNode | null = null;
   private convolver: ConvolverNode | null = null;
@@ -147,7 +148,10 @@ class AudioEngine {
 
       // Dedicated metronome bus bypasses reverb so click timing stays dry/clean.
       this.metronomeGain = this.ctx.createGain();
-      this.metronomeGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+      this.metronomeGain.gain.setValueAtTime(
+        this.volume * this.metronomeVolumeBoost,
+        this.ctx.currentTime,
+      );
 
       this.dryGain = this.ctx.createGain();
       this.dryGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
@@ -205,7 +209,10 @@ class AudioEngine {
       this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
     }
     if (this.metronomeGain && this.ctx) {
-      this.metronomeGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+      this.metronomeGain.gain.setValueAtTime(
+        this.volume * this.metronomeVolumeBoost,
+        this.ctx.currentTime,
+      );
     }
   }
 
@@ -320,9 +327,7 @@ class AudioEngine {
     if (this.builderSoundfontLoadPromise && this.builderSoundfontSource) {
       const source = this.builderSoundfontSource;
       labels.push(
-        typeof source === "string"
-          ? source.replace(/_/g, " ")
-          : source.name,
+        typeof source === "string" ? source.replace(/_/g, " ") : source.name,
       );
     }
     return labels;
@@ -350,10 +355,16 @@ class AudioEngine {
     instrument: "guitar" | "piano" | "bass",
     source = instrument === "guitar"
       ? "acoustic_guitar_nylon"
-      : instrument === "bass" ? "electric_bass_finger" : "acoustic_grand_piano",
+      : instrument === "bass"
+        ? "electric_bass_finger"
+        : "acoustic_grand_piano",
   ) {
     const instrumentKey =
-      instrument === "guitar" ? "guitarInstrument" : instrument === "bass" ? "bassInstrument" : "pianoInstrument";
+      instrument === "guitar"
+        ? "guitarInstrument"
+        : instrument === "bass"
+          ? "bassInstrument"
+          : "pianoInstrument";
     if (this[instrumentKey]) return;
 
     const pending = this.defaultSoundfontLoadPromises.get(instrument);
@@ -396,7 +407,11 @@ class AudioEngine {
     if (this.builderSoundfontLoadPromise) {
       await this.builderSoundfontLoadPromise;
     }
-    if (this.builderSoundfontSource === source && this.builderInstrumentInstance) return;
+    if (
+      this.builderSoundfontSource === source &&
+      this.builderInstrumentInstance
+    )
+      return;
 
     this.builderInstrumentInstance = null;
     this.builderSoundfontSource = source;
@@ -459,7 +474,12 @@ class AudioEngine {
     useBuilder: boolean,
   ) {
     const context = this.getContext();
-    const instrumentKey = instrument === "guitar" ? "guitarInstrument" : instrument === "bass" ? "bassInstrument" : "pianoInstrument";
+    const instrumentKey =
+      instrument === "guitar"
+        ? "guitarInstrument"
+        : instrument === "bass"
+          ? "bassInstrument"
+          : "pianoInstrument";
     const requestedTime = context.currentTime + timeOffset + 0.02;
     const start = (loadedInstrument: any, time: number) => {
       if (this.isMuted || !loadedInstrument) return;
@@ -470,19 +490,29 @@ class AudioEngine {
         velocity: Math.floor(this.volume * 95),
       });
     };
-    const loadedInstrument = useBuilder ? this.builderInstrumentInstance : this[instrumentKey];
+    const loadedInstrument = useBuilder
+      ? this.builderInstrumentInstance
+      : this[instrumentKey];
     if (loadedInstrument) {
       start(loadedInstrument, requestedTime);
       return;
     }
     const source = this.builderSoundfontSource;
     const loading = useBuilder
-      ? this.builderSoundfontLoadPromise || this.loadBuilderSoundfont(
-        this.currentInstrument === "bass" ? "electric_bass_finger" : this.currentInstrument,
-      )
+      ? this.builderSoundfontLoadPromise ||
+        this.loadBuilderSoundfont(
+          this.currentInstrument === "bass"
+            ? "electric_bass_finger"
+            : this.currentInstrument,
+        )
       : this.loadDefaultSoundfont(instrument);
     void loading.then(() => {
-      if (useBuilder && source !== null && source !== this.builderSoundfontSource) return;
+      if (
+        useBuilder &&
+        source !== null &&
+        source !== this.builderSoundfontSource
+      )
+        return;
       start(
         useBuilder ? this.builderInstrumentInstance : this[instrumentKey],
         Math.max(requestedTime, context.currentTime + timeOffset + 0.02),
@@ -526,7 +556,14 @@ class AudioEngine {
     useBuilderInst: boolean = false,
   ) {
     if (this.isMuted) return;
-    this.playSampledNote("guitar", note, octave, duration, timeOffset, useBuilderInst);
+    this.playSampledNote(
+      "guitar",
+      note,
+      octave,
+      duration,
+      timeOffset,
+      useBuilderInst,
+    );
   }
 
   public playBassPluck(
@@ -537,7 +574,14 @@ class AudioEngine {
     useBuilderInst: boolean = false,
   ) {
     if (this.isMuted) return;
-    this.playSampledNote("bass", note, octave, duration, timeOffset, useBuilderInst);
+    this.playSampledNote(
+      "bass",
+      note,
+      octave,
+      duration,
+      timeOffset,
+      useBuilderInst,
+    );
   }
 
   // Play a sampled acoustic piano tone
@@ -549,7 +593,14 @@ class AudioEngine {
     useBuilderInst: boolean = false,
   ) {
     if (this.isMuted) return;
-    this.playSampledNote("piano", note, octave, duration, timeOffset, useBuilderInst);
+    this.playSampledNote(
+      "piano",
+      note,
+      octave,
+      duration,
+      timeOffset,
+      useBuilderInst,
+    );
   }
 
   // Play a crystal-clear, bright bell alert chime repeated 3 times
@@ -864,7 +915,13 @@ class AudioEngine {
     notes.forEach((n, idx) => {
       const offset = globalOffsetSec + idx * staggerSec;
       if (targetInstrument === "bass" || targetInstrument.includes("bass")) {
-        this.playBassPluck(n.note, n.octave, noteDurationSec, offset, useBuilder);
+        this.playBassPluck(
+          n.note,
+          n.octave,
+          noteDurationSec,
+          offset,
+          useBuilder,
+        );
       } else if (isSynth) {
         const synthType = isSynthPad ? "pad" : isSynthLead ? "lead" : "poly";
         this.playSynthNote(

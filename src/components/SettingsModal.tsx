@@ -1,28 +1,52 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import {
-  X,
-  Volume2,
-  Moon,
-  Sun,
-  Download,
-  Trash2,
-  Sliders,
-  Guitar,
-  Piano,
-  RotateCcw,
-  ListTodo,
+  AudioLines,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  ChevronRight,
   Database,
-  Upload,
+  DatabaseBackup,
+  Download,
   FileUp,
   Github,
-  Plus,
-  ChevronDown,
+  Guitar,
+  Layers,
+  LifeBuoy,
+  ListTodo,
+  Moon,
+  Music2,
   Newspaper,
+  Paintbrush,
+  Palette,
+  Piano,
+  Plus,
+  RotateCcw,
+  Ruler,
+  Sliders,
+  Sparkles,
+  Sun,
+  Tag,
+  Tags,
+  Timer,
+  Trash2,
+  TriangleAlert,
+  Upload,
   UserRound,
+  Volume1,
+  Volume2,
+  VolumeX,
+  Workflow,
+  X,
+  type LucideProps,
 } from "lucide-react";
 import { AccountPanel } from "./account/AccountPanel";
 import type { AccountFlow } from "../lib/pageRoutes";
-import { AppSettings, TaskCompletionBehavior } from "../types";
+import {
+  AppSettings,
+  PracticeInstrument,
+  TaskCompletionBehavior,
+} from "../types";
 import { GUITAR_TUNINGS } from "../data/musicTheory";
 import { APP_VERSION } from "../lib/version";
 import {
@@ -42,7 +66,7 @@ import {
   BackupCategory,
   readAppBackupFile,
 } from "../lib/appBackup";
-import { ToggleSwitch } from "./ToggleSwitch";
+import { ToggleSwitchIndicator } from "./ToggleSwitch";
 import { BassIcon } from "./BassIcon";
 import {
   getEnabledInstruments,
@@ -79,6 +103,470 @@ interface SettingsModalProps {
   onToggleAutoConfigureDashboardFromTask: (enabled: boolean) => void;
 }
 
+type IconType = React.ComponentType<LucideProps>;
+type SettingsTabId = "general" | "tasks" | "instrument" | "data" | "account";
+
+const SETTINGS_TABS: {
+  id: SettingsTabId;
+  label: string;
+  description: string;
+  icon: IconType;
+}[] = [
+  {
+    id: "general",
+    label: "General",
+    description: "Theme, sound, metronome and timer behavior.",
+    icon: Sliders,
+  },
+  {
+    id: "tasks",
+    label: "Tasks",
+    description: "Task defaults, practice flow, suggestions and tags.",
+    icon: ListTodo,
+  },
+  {
+    id: "instrument",
+    label: "Instrument",
+    description: "Available instruments, sizing and fretboard design.",
+    icon: Guitar,
+  },
+  {
+    id: "data",
+    label: "Data",
+    description: "Back up, restore or clear what this browser has saved.",
+    icon: Database,
+  },
+  {
+    id: "account",
+    label: "Account",
+    description: "Sign in and sync your practice across devices.",
+    icon: UserRound,
+  },
+];
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+const FOCUS_RING =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const INSET_FOCUS_RING =
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
+// The arbitrary text color sidesteps the light theme's global
+// `.bg-primary.text-on-primary:hover` override, which makes selected text unreadable.
+const SELECTED_FILL =
+  "bg-primary text-[color:var(--color-on-primary)] shadow-sm";
+const FIELD =
+  "rounded-lg border border-outline-variant/40 bg-surface-container-low px-3 py-2.5 font-mono text-base text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/70 focus:border-primary focus:ring-2 focus:ring-primary/25 sm:text-xs";
+const BUTTON = `inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2 font-mono text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING}`;
+const SECONDARY_BUTTON = `${BUTTON} border border-outline-variant/40 bg-surface-container-high text-on-surface hover:border-primary/50 hover:text-primary`;
+const DANGER_BUTTON = `${BUTTON} border border-error/40 bg-error/10 text-error hover:border-error/70 hover:bg-error/20`;
+
+const INSTRUMENT_ICONS: Record<PracticeInstrument, IconType> = {
+  guitar: Guitar,
+  bass: BassIcon,
+  piano: Piano,
+};
+const INSTRUMENT_LABELS: Record<PracticeInstrument, string> = {
+  guitar: "Guitar",
+  bass: "Bass",
+  piano: "Piano",
+};
+
+const THEME_OPTIONS = [
+  {
+    id: "dark",
+    label: "Dark",
+    icon: Moon,
+    frame: "bg-[#131313]",
+    rail: "bg-[#0e0e0e]",
+    card: "bg-[#201f1f]",
+    line: "bg-[#424754]",
+    accent: "bg-[#adc6ff]",
+  },
+  {
+    id: "light",
+    label: "Light",
+    icon: Sun,
+    frame: "bg-[#dce1e0]",
+    rail: "bg-[#d5dcda]",
+    card: "bg-[#edf0ed]",
+    line: "bg-[#a4b3ad]",
+    accent: "bg-[#204e94]",
+  },
+] as const;
+
+const METRONOME_SOUNDS = [
+  { value: "click", label: "Click" },
+  { value: "woodblock", label: "Woodblock" },
+  { value: "tick", label: "Tick" },
+  { value: "beep", label: "Beep" },
+] as const;
+
+const COMPLETION_OPTIONS = [
+  {
+    value: "stop",
+    title: "Stop",
+    description: "End the session after the last task.",
+  },
+  {
+    value: "continue",
+    title: "Continue",
+    description: "Keep the session running.",
+  },
+  {
+    value: "ask",
+    title: "Ask every time",
+    description: "Choose whether to stop or continue.",
+  },
+] as const;
+
+const AUTO_ADVANCE_DELAYS = [
+  { value: 0, label: "Immediately" },
+  { value: 3, label: "3 seconds" },
+  { value: 5, label: "5 seconds" },
+  { value: 10, label: "10 seconds" },
+  { value: 15, label: "15 seconds" },
+  { value: 30, label: "30 seconds" },
+];
+
+const NOTE_SIZES = [
+  { value: "small", label: "Small", dot: "h-2 w-2" },
+  { value: "medium", label: "Medium", dot: "h-2.5 w-2.5" },
+  { value: "large", label: "Large", dot: "h-3.5 w-3.5" },
+  { value: "xlarge", label: "X-Large", dot: "h-4.5 w-4.5" },
+] as const;
+
+const FRET_COUNTS = [12, 15, 21, 22, 24].map((count) => ({
+  value: count,
+  label: String(count),
+  ariaLabel: `${count} frets`,
+}));
+
+const COLOR_MODES = [
+  { value: "default", label: "Default" },
+  { value: "colorblind", label: "Colorblind", ariaLabel: "Colorblind-safe" },
+  { value: "monochrome", label: "Monochrome" },
+] as const;
+
+const MARKER_SHAPES = [
+  {
+    value: "round",
+    label: "Rounded",
+    icon: (
+      <span aria-hidden="true" className="h-3 w-3 rounded-full bg-current" />
+    ),
+  },
+  {
+    value: "square",
+    label: "Square",
+    icon: (
+      <span aria-hidden="true" className="h-3 w-3 rounded-[3px] bg-current" />
+    ),
+  },
+] as const;
+
+const TAG_COLOR_PREVIEWS = {
+  gray: ["bg-zinc-400", "bg-zinc-500", "bg-zinc-600"],
+  colored: ["bg-violet-400", "bg-teal-400", "bg-rose-400"],
+};
+
+interface SettingsCardProps {
+  id: string;
+  title: string;
+  icon: IconType;
+  tone?: "default" | "danger";
+  children: React.ReactNode;
+}
+
+function SettingsCard({
+  id,
+  title,
+  icon: Icon,
+  tone = "default",
+  children,
+}: SettingsCardProps) {
+  const danger = tone === "danger";
+  return (
+    <section
+      aria-labelledby={id}
+      className={`overflow-hidden rounded-xl border bg-surface-container shadow-sm ${danger ? "border-error/30" : "border-outline-variant/30"}`}
+    >
+      <header
+        className={`flex items-center gap-2.5 border-b px-4 py-3 ${danger ? "border-error/20 bg-error/5" : "border-outline-variant/20"}`}
+      >
+        <Icon
+          size={15}
+          aria-hidden="true"
+          className={`shrink-0 ${danger ? "text-error" : "text-primary"}`}
+        />
+        <h3
+          id={id}
+          className={`min-w-0 flex-1 font-mono text-[11px] font-semibold uppercase tracking-[0.2em] ${danger ? "text-error" : "text-on-surface"}`}
+        >
+          {title}
+        </h3>
+      </header>
+      <div className="divide-y divide-outline-variant/20">{children}</div>
+    </section>
+  );
+}
+
+interface SettingRowProps {
+  title: React.ReactNode;
+  titleId?: string;
+  description?: React.ReactNode;
+  layout?: "inline" | "stacked";
+  children?: React.ReactNode;
+}
+
+function SettingRow({
+  title,
+  titleId,
+  description,
+  layout = "inline",
+  children,
+}: SettingRowProps) {
+  return (
+    <div
+      className={`flex flex-col gap-3 px-4 py-4 ${layout === "inline" ? "sm:flex-row sm:items-center sm:justify-between sm:gap-6" : ""}`}
+    >
+      <div className="min-w-0">
+        <h4
+          id={titleId}
+          className="font-mono text-xs font-semibold text-on-surface"
+        >
+          {title}
+        </h4>
+        {description && (
+          <p className="mt-1 text-xs leading-relaxed text-on-surface-variant">
+            {description}
+          </p>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+interface SwitchRowProps {
+  title: string;
+  description?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children?: React.ReactNode;
+}
+
+function SwitchRow({
+  title,
+  description,
+  checked,
+  onChange,
+  children,
+}: SwitchRowProps) {
+  const id = useId();
+  return (
+    <div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-labelledby={`${id}-title`}
+        aria-describedby={description ? `${id}-description` : undefined}
+        onClick={() => onChange(!checked)}
+        className={`flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition-colors hover:bg-on-surface/[0.04] ${INSET_FOCUS_RING}`}
+      >
+        <span className="min-w-0">
+          <span
+            id={`${id}-title`}
+            className="block font-mono text-xs font-semibold text-on-surface"
+          >
+            {title}
+          </span>
+          {description && (
+            <span
+              id={`${id}-description`}
+              className="mt-1 block text-xs leading-relaxed text-on-surface-variant"
+            >
+              {description}
+            </span>
+          )}
+        </span>
+        <ToggleSwitchIndicator checked={checked} />
+      </button>
+      {children}
+    </div>
+  );
+}
+
+interface SegmentOption<T extends string | number> {
+  value: T;
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  ariaLabel?: string;
+}
+
+interface SegmentedProps<T extends string | number> {
+  label: string;
+  value: T;
+  options: readonly SegmentOption<T>[];
+  onChange: (value: T) => void;
+  className?: string;
+}
+
+function Segmented<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+  className = "auto-cols-fr grid-flow-col",
+}: SegmentedProps<T>) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={`grid gap-1 rounded-lg border border-outline-variant/30 bg-surface-container-low p-1 ${className}`}
+    >
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <button
+            key={String(option.value)}
+            type="button"
+            aria-pressed={selected}
+            aria-label={option.ariaLabel}
+            onClick={() => onChange(option.value)}
+            className={`flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 font-mono text-xs transition-colors sm:min-h-9 ${FOCUS_RING} ${selected ? `${SELECTED_FILL} font-semibold` : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"}`}
+          >
+            {option.icon}
+            <span className="truncate">{option.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function RadioDot({ selected }: { selected: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${selected ? "border-primary" : "border-outline-variant"}`}
+    >
+      <span
+        className={`h-1.5 w-1.5 rounded-full bg-primary transition-transform ${selected ? "scale-100" : "scale-0"}`}
+      />
+    </span>
+  );
+}
+
+interface OptionCardsProps<T extends string> {
+  label: string;
+  value: T;
+  options: readonly { value: T; title: string; description: string }[];
+  onChange: (value: T) => void;
+}
+
+function OptionCards<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: OptionCardsProps<T>) {
+  return (
+    <div role="group" aria-label={label} className="grid gap-2 sm:grid-cols-3">
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onChange(option.value)}
+            className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors ${FOCUS_RING} ${selected ? "border-primary/60 bg-primary/10" : "border-outline-variant/30 bg-surface-container-low hover:border-outline-variant hover:bg-surface-container-high"}`}
+          >
+            <RadioDot selected={selected} />
+            <span className="min-w-0">
+              <span
+                className={`block font-mono text-xs font-semibold ${selected ? "text-primary" : "text-on-surface"}`}
+              >
+                {option.title}
+              </span>
+              <span className="mt-1 block text-[11px] leading-snug text-on-surface-variant">
+                {option.description}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface LinkRowProps {
+  icon: IconType;
+  title: string;
+  description: string;
+  onClick: () => void;
+}
+
+function LinkRow({ icon: Icon, title, description, onClick }: LinkRowProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-on-surface/[0.04] ${INSET_FOCUS_RING}`}
+    >
+      <span
+        aria-hidden="true"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary"
+      >
+        <Icon size={16} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-mono text-xs font-semibold text-on-surface">
+          {title}
+        </span>
+        <span className="mt-0.5 block text-xs leading-relaxed text-on-surface-variant">
+          {description}
+        </span>
+      </span>
+      <ChevronRight
+        size={16}
+        aria-hidden="true"
+        className="shrink-0 text-on-surface-variant transition-transform group-hover:translate-x-0.5 group-hover:text-on-surface"
+      />
+    </button>
+  );
+}
+
+function SelectField({
+  className = "",
+  children,
+  ...props
+}: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div className={`relative ${className}`}>
+      <select
+        {...props}
+        className={`${FIELD} w-full cursor-pointer appearance-none pr-9`}
+      >
+        {children}
+      </select>
+      <ChevronDown
+        size={14}
+        aria-hidden="true"
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
+      />
+    </div>
+  );
+}
+
+const tagChipClass = (selected: boolean) =>
+  `min-h-8 rounded-full border px-3 py-1 font-mono text-[11px] capitalize transition-colors ${FOCUS_RING} ${
+    selected
+      ? "border-primary/50 bg-primary/15 font-semibold text-primary"
+      : "border-outline-variant/30 text-on-surface-variant hover:border-outline-variant hover:text-on-surface"
+  }`;
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   initialTab = "general",
@@ -105,7 +593,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   autoConfigureDashboardFromTask,
   onToggleAutoConfigureDashboardFromTask,
 }) => {
-  const [activeTab, setActiveTab] = useState("general");
+  const [activeTab, setActiveTab] = useState<SettingsTabId>("general");
   const accountUiEnabled = import.meta.env?.VITE_ACCOUNTS_ENABLED === "true";
   const enabledInstruments = getEnabledInstruments(settings);
   const [customDurationDraft, setCustomDurationDraft] = useState(
@@ -123,6 +611,70 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [notificationError, setNotificationError] = useState("");
   const importFileRef = useRef<HTMLInputElement>(null);
   const importModeRef = useRef<"full" | "selected" | null>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const backdropPressRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+
+  const tabs = SETTINGS_TABS.filter(
+    (tab) => tab.id !== "account" || accountUiEnabled,
+  );
+  const activeTabMeta = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
+  const volumePercent = Math.round(settings.soundVolume * 100);
+  const VolumeIcon =
+    settings.soundVolume === 0
+      ? VolumeX
+      : settings.soundVolume < 0.5
+        ? Volume1
+        : Volume2;
+  const markerRounding =
+    settings.fretboardMarkerShape === "square"
+      ? "rounded-[3px]"
+      : "rounded-full";
+  const fretboardThemes = [
+    {
+      id: "original",
+      label: "Original",
+      bgClass:
+        settings.theme === "dark"
+          ? "bg-[#353534]"
+          : "bg-surface-container-highest/60",
+      borderClass: "border-outline-variant/40",
+      stringClass: "bg-outline-variant",
+    },
+    {
+      id: "ebony",
+      label: "Ebony",
+      bgClass: "bg-[#252525] bg-gradient-to-b from-[#2a2a2a] to-[#202020]",
+      borderClass: "border-[#404040]",
+      stringClass: "bg-outline-variant",
+    },
+    {
+      id: "maple",
+      label: "Maple",
+      bgClass: "bg-[#e8d5b5] bg-gradient-to-b from-[#ebd9bb] to-[#dfcbad]",
+      borderClass: "border-black/20",
+      stringClass: "bg-black/60",
+    },
+    {
+      id: "rosewood",
+      label: "Rosewood",
+      bgClass: "bg-[#4a2618] bg-gradient-to-b from-[#4f291a] to-[#402114]",
+      borderClass: "border-[#d1b09b]/30",
+      stringClass: "bg-[#d1b09b]/60",
+    },
+    {
+      id: "high-contrast",
+      label: "High Contrast",
+      bgClass: "bg-black",
+      borderClass: "border-white",
+      stringClass: "bg-white",
+    },
+  ] as const;
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (isOpen) setActiveTab(accountUiEnabled ? initialTab : "general");
@@ -140,15 +692,91 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, []);
 
   useEffect(() => {
+    if (scrollAreaRef.current) scrollAreaRef.current.scrollTop = 0;
+  }, [activeTab, isOpen]);
+
+  // Modal behavior: lock page scroll, move focus inside, trap Tab, close on Escape.
+  useEffect(() => {
     if (!isOpen) return;
 
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+    const previousFocus = document.activeElement;
+    const root = document.documentElement;
+    const previousOverflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    dialogRef.current?.focus({ preventScroll: true });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCloseRef.current();
+        return;
+      }
+      const dialog = dialogRef.current;
+      if (event.key !== "Tab" || !dialog) return;
+
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter(
+        (element) =>
+          element.tabIndex >= 0 && element.getClientRects().length > 0,
+      );
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || active === dialog)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
 
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [isOpen, onClose]);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      root.style.overflow = previousOverflow;
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen]);
+
+  const selectTab = (id: SettingsTabId) => {
+    if (id === "tasks") setCustomTags(getSavedCustomTagEntries());
+    setActiveTab(id);
+  };
+
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    const lastIndex = tabs.length - 1;
+    let nextIndex: number;
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        nextIndex = index === lastIndex ? 0 : index + 1;
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        nextIndex = index === 0 ? lastIndex : index - 1;
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = lastIndex;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    selectTab(nextTab.id);
+    document.getElementById(`settings-tab-${nextTab.id}`)?.focus();
+  };
 
   const createCustomTag = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -239,1558 +867,1321 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="flex h-[85vh] max-h-[calc(100dvh-2rem)] min-h-0 w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-outline-variant/30 bg-surface shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/30">
-          <div className="flex items-center gap-2.5">
-            <Sliders size={18} className="text-primary" />
-            <h2 className="font-mono text-sm font-bold tracking-wider text-on-surface uppercase">
-              Studio Configuration
-            </h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg hover:bg-on-surface/5 flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Settings categories"
-          className={`grid border-b border-outline-variant/30 bg-surface-container/40 px-3 sm:px-6 ${accountUiEnabled ? "grid-cols-2 sm:grid-cols-5" : "grid-cols-1 sm:grid-cols-4"}`}
+    <div
+      className="settings-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4 md:p-6"
+      onPointerDown={(event) => {
+        backdropPressRef.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (backdropPressRef.current && event.target === event.currentTarget) {
+          onClose();
+        }
+        backdropPressRef.current = false;
+      }}
+    >
+      <section
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-dialog-title"
+        tabIndex={-1}
+        className="settings-dialog-enter relative flex h-[calc(100dvh-0.75rem)] w-full flex-col overflow-hidden rounded-t-2xl border border-b-0 border-outline-variant/40 bg-surface shadow-2xl outline-none sm:h-[min(48rem,calc(100dvh-2rem))] sm:max-w-2xl sm:rounded-2xl sm:border-b md:h-[min(46rem,calc(100dvh-3rem))] md:max-w-4xl md:flex-row"
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close settings"
+          className={`absolute right-3 top-3.5 z-10 flex h-10 w-10 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-on-surface/5 hover:text-on-surface sm:right-4 md:right-5 md:top-5 ${FOCUS_RING}`}
         >
-          {[
-            { id: "general", label: "General", Icon: Sliders },
-            { id: "tasks", label: "Tasks", Icon: ListTodo },
-            {
-              id: "instrument",
-              label: "Instrument",
-              compactLabel: "Gear",
-              Icon: Guitar,
-            },
-            { id: "data", label: "Data", Icon: Database },
-            ...(accountUiEnabled ? [{ id: "account", label: "Account", Icon: UserRound }] : []),
-          ].map(({ id, label, compactLabel, Icon }) => (
-            <button
-              key={id}
-              id={`settings-tab-${id}`}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === id}
-              aria-controls="settings-tab-panel"
-              onClick={() => {
-                if (id === "tasks") setCustomTags(getSavedCustomTagEntries());
-                setActiveTab(id);
-              }}
-              className={`flex min-h-10 items-center justify-start gap-2 border-b-2 px-3 text-[11px] font-mono transition-colors sm:min-h-12 sm:justify-center sm:gap-2 sm:px-2 sm:text-xs ${
-                activeTab === id
-                  ? "border-primary text-primary"
-                  : "border-transparent text-on-surface-variant hover:text-on-surface"
-              }`}
+          <X size={18} aria-hidden="true" />
+        </button>
+
+        <aside className="flex shrink-0 flex-col border-b border-outline-variant/30 bg-surface-container-lowest md:w-60 md:border-b-0 md:border-r lg:w-64">
+          <div className="flex items-center gap-3 py-4 pl-4 pr-16 sm:pl-5 md:px-5 md:pb-6 md:pt-6">
+            <span
+              aria-hidden="true"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary"
             >
-              <Icon size={15} className="hidden sm:block" />
-              <span className="sm:hidden">{compactLabel || label}</span>
-              <span className="hidden sm:inline">{label}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Modal Body */}
-        <div
-          id="settings-tab-panel"
-          role="tabpanel"
-          aria-labelledby={`settings-tab-${activeTab}`}
-          className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5 sm:p-6"
-        >
-          {activeTab === "account" && accountUiEnabled && <AccountPanel onOpenAuthPage={onOpenAuthPage} />}
-          <span
-            className={
-              activeTab === "general"
-                ? "font-mono text-xs font-semibold text-on-surface-variant block uppercase tracking-wider"
-                : "hidden"
-            }
-          >
-            General
-          </span>
-
-          {/* Theme Toggle */}
-          <div
-            className={
-              activeTab === "general"
-                ? "flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-outline-variant/20"
-                : "hidden"
-            }
-          >
-            <div>
-              <span className="font-mono text-xs font-semibold text-on-surface block">
-                App Theme
-              </span>
-              <span className="text-[11px] text-on-surface-variant">
-                Switch between dark and light mode
-              </span>
-            </div>
-
-            <div className="flex items-center self-start sm:self-auto gap-1 bg-surface-container p-1 rounded-lg border border-outline-variant/30 shrink-0">
-              <button
-                onClick={() => onUpdateSettings({ theme: "dark" })}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono transition-all ${
-                  settings.theme === "dark"
-                    ? "bg-primary text-on-primary font-bold"
-                    : "text-on-surface-variant hover:text-on-surface"
-                }`}
+              <Sliders size={17} />
+            </span>
+            <div className="min-w-0">
+              <h2
+                id="settings-dialog-title"
+                className="truncate font-mono text-sm font-bold uppercase tracking-[0.18em] text-on-surface md:text-xs md:tracking-[0.16em]"
               >
-                <Moon size={13} />
-                <span>Dark</span>
-              </button>
-              <button
-                onClick={() => onUpdateSettings({ theme: "light" })}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono transition-all ${
-                  settings.theme === "light"
-                    ? "bg-primary text-on-primary font-bold"
-                    : "text-on-surface-variant hover:text-on-surface"
-                }`}
-              >
-                <Sun size={13} />
-                <span>Light</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Master Volume */}
-          <div
-            className={
-              activeTab === "general"
-                ? "space-y-2 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className="text-on-surface-variant font-bold flex items-center gap-2">
-                <Volume2 size={14} className="text-primary" />
-                Master Synthesis Volume
-              </span>
-              <span className="text-primary font-bold">
-                {Math.round(settings.soundVolume * 100)}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={settings.soundVolume}
-              onChange={(e) =>
-                onUpdateSettings({ soundVolume: parseFloat(e.target.value) })
-              }
-              className="w-full h-1.5 bg-surface-container-highest rounded-lg appearance-none cursor-pointer accent-primary"
-            />
-          </div>
-
-          <span
-            className={
-              activeTab === "tasks"
-                ? "font-mono text-xs font-semibold text-on-surface-variant block uppercase tracking-wider"
-                : "hidden"
-            }
-          >
-            Tasks
-          </span>
-
-          <section
-            aria-labelledby="task-default-duration-heading"
-            className={
-              activeTab === "tasks"
-                ? "space-y-3  border-outline-variant/20"
-                : "hidden"
-            }
-          >
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3
-                  id="task-default-duration-heading"
-                  className="font-mono text-xs font-semibold text-on-surface"
-                >
-                  Default Task Duration
-                </h3>
-                <p className="mt-1 text-[11px] text-on-surface-variant">
-                  Applied to new taks, you can still change each task.
-                </p>
-              </div>
-              <select
-                value={settings.taskDefaultDuration}
-                onChange={(event) =>
-                  onUpdateSettings({
-                    taskDefaultDuration: event.target.value as
-                      "forever" | "week" | "month" | "year" | "custom",
-                  })
-                }
-                aria-label="Default duration for new tasks"
-                className="w-full shrink-0 rounded-md border border-outline-variant/40 bg-surface-container-high px-3 py-2 font-mono text-xs text-on-surface outline-none transition-colors focus:border-primary sm:w-44"
-              >
-                <option value="forever">No limit</option>
-                <option value="week">This week</option>
-                <option value="month">This month</option>
-                <option value="year">This year</option>
-                <option value="custom">Custom duration</option>
-              </select>
-            </div>
-            {settings.taskDefaultDuration === "custom" && (
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <label
-                  htmlFor="task-default-custom-duration"
-                  className="font-mono text-xs text-on-surface-variant"
-                >
-                  Custom duration
-                </label>
-                <input
-                  id="task-default-custom-duration"
-                  type="number"
-                  min={1}
-                  max={999}
-                  step={1}
-                  value={customDurationDraft}
-                  onFocus={(event) => event.currentTarget.select()}
-                  onClick={(event) => event.currentTarget.select()}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setCustomDurationDraft(value);
-                    const duration = Number(value);
-                    if (
-                      Number.isInteger(duration) &&
-                      duration >= 1 &&
-                      duration <= 999
-                    ) {
-                      onUpdateSettings({ taskDefaultCustomDuration: duration });
-                    }
-                  }}
-                  onBlur={() =>
-                    setCustomDurationDraft(
-                      String(settings.taskDefaultCustomDuration),
-                    )
-                  }
-                  className="w-16 [appearance:textfield] rounded-md border border-outline-variant/40 bg-surface-container-high px-2 py-2 text-center font-mono text-xs text-on-surface outline-none focus:border-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                />
-                <select
-                  value={settings.taskDefaultCustomUnit}
-                  onChange={(event) =>
-                    onUpdateSettings({
-                      taskDefaultCustomUnit: event.target.value as
-                        "weeks" | "months" | "years",
-                    })
-                  }
-                  aria-label="Custom task duration unit"
-                  className="rounded-md border border-outline-variant/40 bg-surface-container-high px-2 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary"
-                >
-                  {settings.taskDefaultCustomUnit === "days" && (
-                    <option value="days" hidden disabled>
-                      days (legacy)
-                    </option>
-                  )}
-                  <option value="weeks">weeks</option>
-                  <option value="months">months</option>
-                  <option value="years">years</option>
-                </select>
-                <span className="font-mono text-xs text-on-surface-variant">
-                  from creation
-                </span>
-              </div>
-            )}
-          </section>
-
-          <div
-            className={
-              activeTab === "tasks"
-                ? "space-y-3 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <span className="font-mono text-xs font-semibold text-on-surface block">
-                  Auto-advance Timed Tasks
-                </span>
-                <span className="text-[11px] text-on-surface-variant">
-                  Start the next task automatically when its timer ends.
-                </span>
-              </div>
-              <ToggleSwitch
-                checked={autoAdvanceTimedTasks}
-                label="Auto-advance Timed Tasks"
-                onChange={onToggleAutoAdvanceTimedTasks}
-              />
-            </div>
-            {autoAdvanceTimedTasks && (
-              <label className="flex items-center justify-between gap-3">
-                <span className="font-mono text-xs text-on-surface-variant">
-                  Wait before next task
-                </span>
-                <select
-                  value={autoAdvanceDelaySeconds}
-                  onChange={(event) =>
-                    onChangeAutoAdvanceDelaySeconds(Number(event.target.value))
-                  }
-                  aria-label="Delay before advancing to the next task"
-                  className="rounded-md border border-outline-variant/40 bg-surface-container-high px-3 py-2 font-mono text-xs text-on-surface outline-none focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/40"
-                >
-                  <option value={0}>Immediately</option>
-                  <option value={3}>3 seconds</option>
-                  <option value={5}>5 seconds</option>
-                  <option value={10}>10 seconds</option>
-                  <option value={15}>15 seconds</option>
-                  <option value={30}>30 seconds</option>
-                </select>
-              </label>
-            )}
-          </div>
-
-          {/* Automatic Task Setup */}
-          <div
-            className={
-              activeTab === "tasks"
-                ? "flex items-center justify-between gap-4 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <div>
-              <span className="font-mono text-xs font-semibold text-on-surface block">
-                Automatic Task Setup
-              </span>
-              <span className="text-[11px] text-on-surface-variant">
-                Automatically configure the dashboard from the active task
-                (scale, tempo, duration).
-              </span>
-            </div>
-            <ToggleSwitch
-              checked={autoConfigureDashboardFromTask}
-              label="Automatic Task Setup"
-              onChange={onToggleAutoConfigureDashboardFromTask}
-            />
-          </div>
-
-          {/* Daily Task Completion */}
-          <section
-            aria-labelledby="daily-task-completion-heading"
-            className={
-              activeTab === "tasks"
-                ? "flex flex-col gap-3 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <div>
-              <h3
-                id="daily-task-completion-heading"
-                className="font-mono text-xs font-semibold text-on-surface"
-              >
-                Daily Task Completion
-              </h3>
-              <p className="mb-2 text-[10px] text-on-surface-variant">
-                Choose what happens to the Practice Tracker after the last task.
-              </p>
-            </div>
-            <div
-              className="grid grid-cols-3 gap-2"
-              role="group"
-              aria-label="Daily task completion behavior"
-            >
-              {(
-                [
-                  {
-                    id: "stop",
-                    label: "Stop",
-                    description: "End the session after the last task.",
-                  },
-                  {
-                    id: "continue",
-                    label: "Continue",
-                    description: "Keep the session running.",
-                  },
-                  {
-                    id: "ask",
-                    label: "Ask every time",
-                    description: "Choose whether to stop or continue.",
-                  },
-                ] as const
-              ).map((behavior) => (
-                <button
-                  key={behavior.id}
-                  type="button"
-                  aria-pressed={completionBehavior === behavior.id}
-                  onClick={() => onUpdateCompletionBehavior(behavior.id)}
-                  className={`flex min-h-20 flex-col items-start justify-center gap-1 rounded border px-2 py-2 text-left transition-all ${
-                    completionBehavior === behavior.id
-                      ? "bg-primary text-on-primary border-primary font-bold shadow-sm"
-                      : "bg-surface-container border-outline-variant/30 text-on-surface-variant hover:text-on-surface hover:border-primary/50"
-                  }`}
-                >
-                  <span className="font-mono text-xs">{behavior.label}</span>
-                  <span className="font-mono text-[10px] font-normal leading-snug opacity-80">
-                    {behavior.description}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          {/* Task Instrument Suggestions */}
-          <section
-            aria-labelledby="task-instrument-suggestions-heading"
-            className={
-              activeTab === "tasks"
-                ? "mt-4 space-y-1.5 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <h3
-              id="task-instrument-suggestions-heading"
-              className="font-mono text-xs font-semibold text-on-surface"
-            >
-              Task Instrument Suggestions
-            </h3>
-            <p className="mb-2 text-[10px] text-on-surface-variant">
-              Choose which instrument's techniques and exercises appear in task
-              suggestions.
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {(["guitar", "piano", "both"] as const).map((instrument) => (
-                <button
-                  key={instrument}
-                  type="button"
-                  aria-pressed={settings.taskInstrumentFilter === instrument}
-                  onClick={() =>
-                    onUpdateSettings({ taskInstrumentFilter: instrument })
-                  }
-                  className={`rounded border px-1 py-2 font-mono text-[11px] capitalize transition-all ${
-                    settings.taskInstrumentFilter === instrument
-                      ? "bg-primary text-on-primary border-primary font-bold shadow-sm"
-                      : "bg-surface-container border-outline-variant/30 text-on-surface-variant hover:text-on-surface hover:border-primary/50"
-                  }`}
-                >
-                  {instrument}
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section
-            aria-labelledby="task-tag-colors-heading"
-            className={
-              activeTab === "tasks"
-                ? "space-y-1.5 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <div>
-              <h3
-                id="task-tag-colors-heading"
-                className="font-mono text-xs font-semibold text-on-surface"
-              >
-                Daily Task Tag Colors
-              </h3>
-              <p className="mb-2 text-[10px] text-on-surface-variant">
-                Show every task tag in the simple gray style or in full color.
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                aria-pressed={!settings.taskTagsColored}
-                onClick={() => onUpdateSettings({ taskTagsColored: false })}
-                className={`rounded border px-1 py-2 font-mono text-[11px] transition-all ${
-                  !settings.taskTagsColored
-                    ? "bg-primary text-on-primary border-primary font-bold shadow-sm"
-                    : "bg-surface-container border-outline-variant/30 text-on-surface-variant hover:text-on-surface hover:border-primary/50"
-                }`}
-              >
-                Gray
-              </button>
-              <button
-                type="button"
-                aria-pressed={settings.taskTagsColored}
-                onClick={() => onUpdateSettings({ taskTagsColored: true })}
-                className={`rounded border px-1 py-2 font-mono text-[11px] transition-all ${
-                  settings.taskTagsColored
-                    ? "bg-primary text-on-primary border-primary font-bold shadow-sm"
-                    : "bg-surface-container border-outline-variant/30 text-on-surface-variant hover:text-on-surface hover:border-primary/50"
-                }`}
-              >
-                Colored
-              </button>
-            </div>
-          </section>
-
-          <details
-            aria-labelledby="custom-task-tags-heading"
-            className={
-              activeTab === "tasks"
-                ? "group space-y-4 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
-              <span className="font-mono text-sm font-semibold text-on-surface">
-                <span id="custom-task-tags-heading">Custom Tags</span>
-                <span className="ml-2 font-normal text-on-surface-variant">
-                  ({customTags.length})
-                </span>
-              </span>
-              <span className="flex items-center gap-1 font-mono text-xs text-on-surface-variant">
-                Manage
-                <ChevronDown
-                  size={14}
+                Studio Settings
+              </h2>
+              <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-on-surface-variant">
+                <span
                   aria-hidden="true"
-                  className="transition-transform group-open:rotate-180"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-tertiary"
                 />
-              </span>
-            </summary>
-            <p className="text-xs text-on-surface-variant">
-              Create tags for your practice tasks, organize them, or remove them
-              from suggestions.
-            </p>
-            <form
-              onSubmit={createCustomTag}
-              className="rounded-lg border border-outline-variant/30 bg-surface-container-low p-3 font-mono"
-            >
-              <label
-                htmlFor="new-custom-task-tag"
-                className="mb-2 block text-xs font-semibold text-on-surface"
-              >
-                New tag
-              </label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="new-custom-task-tag"
-                  value={newCustomTag}
-                  onChange={(event) => setNewCustomTag(event.target.value)}
-                  placeholder="e.g. Sight reading"
-                  maxLength={48}
-                  className="min-w-0 flex-1 rounded-md border border-outline-variant/40 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none placeholder:text-on-surface-variant/70 focus:border-primary focus:ring-1 focus:ring-primary/40"
-                />
+                Saved automatically
+              </p>
+            </div>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Settings categories"
+            className="mx-4 mb-3 grid auto-cols-fr grid-flow-col gap-1 rounded-lg border border-outline-variant/30 bg-surface-container-low p-1 sm:mx-5 md:mx-3 md:mb-0 md:flex md:flex-col md:rounded-none md:border-0 md:bg-transparent md:p-0"
+          >
+            {tabs.map(({ id, label, icon: Icon }, index) => {
+              const selected = activeTab === id;
+              return (
                 <button
-                  type="submit"
-                  disabled={!newCustomTag.trim()}
-                  className="flex items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-45"
+                  key={id}
+                  id={`settings-tab-${id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`settings-panel-${id}`}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => selectTab(id)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 py-1.5 font-mono text-[10px] transition-colors sm:min-h-10 sm:flex-row sm:gap-2 sm:text-xs md:min-h-11 md:justify-start md:gap-3.5 md:rounded md:border-l-2 md:px-4 md:uppercase md:tracking-wider ${FOCUS_RING} ${
+                    selected
+                      ? `${SELECTED_FILL} font-semibold md:border-primary md:bg-primary-container md:text-on-primary-container`
+                      : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface md:border-transparent md:hover:bg-surface-container-low"
+                  }`}
                 >
-                  <Plus size={14} />
-                  Add tag
+                  <Icon size={16} aria-hidden="true" className="shrink-0" />
+                  <span className="max-w-full truncate">{label}</span>
                 </button>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[10px] font-semibold uppercase text-on-surface-variant">
-                  Category
-                </span>
-                {CUSTOM_TAG_CATEGORIES.map((category) => (
-                  <button
-                    key={category}
-                    type="button"
-                    aria-pressed={newCustomTagCategory === category}
-                    onClick={() => setNewCustomTagCategory(category)}
-                    className={`rounded-md border px-2.5 py-1 text-xs capitalize transition-colors ${
-                      newCustomTagCategory === category
-                        ? "border-primary/50 bg-primary/15 font-semibold text-primary"
-                        : "border-outline-variant/30 text-on-surface-variant hover:border-outline-variant hover:text-on-surface"
-                    }`}
-                  >
-                    {category}
-                  </button>
-                ))}
-              </div>
-            </form>
-            {customTags.length > 0 ? (
-              <ul
-                className="space-y-2 font-mono"
-                aria-label="Saved custom tags"
+              );
+            })}
+          </div>
+
+          <div className="mt-auto hidden border-t border-outline-variant/30 px-5 py-4 md:block">
+            <a
+              href="https://github.com/YassineKh2/Mousi9ti"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`inline-flex items-center gap-2 rounded font-mono text-[11px] text-on-surface-variant transition-colors hover:text-primary ${FOCUS_RING}`}
+            >
+              <Github size={14} aria-hidden="true" />
+              GitHub Repository
+            </a>
+            <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-on-surface-variant/60">
+              Mousi9ti · v{APP_VERSION}
+            </p>
+          </div>
+        </aside>
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="hidden shrink-0 border-b border-outline-variant/20 py-6 pl-8 pr-20 md:block">
+            <p className="font-mono text-lg font-bold text-on-surface">
+              {activeTabMeta.label}
+            </p>
+            <p className="mt-1 text-sm text-on-surface-variant">
+              {activeTabMeta.description}
+            </p>
+          </div>
+
+          <div
+            ref={scrollAreaRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-5 sm:pt-5 md:px-8 md:pb-8 md:pt-6"
+          >
+            {/* General */}
+            <div
+              role="tabpanel"
+              id="settings-panel-general"
+              aria-labelledby="settings-tab-general"
+              hidden={activeTab !== "general"}
+              className="settings-panel-enter space-y-4"
+            >
+              <SettingsCard
+                id="settings-appearance-heading"
+                title="Appearance"
+                icon={Palette}
               >
-                {customTags.map((tag) => (
-                  <li
-                    key={tag.name}
-                    className="flex flex-col gap-3 rounded-lg border border-outline-variant/25 bg-surface-container-low px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                <SettingRow
+                  title="App Theme"
+                  description="Switch between dark and light mode."
+                  layout="stacked"
+                >
+                  <div
+                    role="group"
+                    aria-label="App theme"
+                    className="grid grid-cols-2 gap-3"
                   >
-                    <span className="min-w-0 wrap-break-word font-medium text-on-surface">
-                      {tag.name}
+                    {THEME_OPTIONS.map((option) => {
+                      const selected = settings.theme === option.id;
+                      const Icon = option.icon;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => onUpdateSettings({ theme: option.id })}
+                          className={`overflow-hidden rounded-lg border text-left transition-colors ${FOCUS_RING} ${selected ? "border-primary ring-1 ring-primary" : "border-outline-variant/30 hover:border-outline-variant"}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`flex h-16 gap-1.5 p-2 ${option.frame}`}
+                          >
+                            <span className={`w-5 rounded-sm ${option.rail}`} />
+                            <span className="flex flex-1 flex-col gap-1.5">
+                              <span
+                                className={`h-1.5 w-1/2 rounded-full ${option.line}`}
+                              />
+                              <span
+                                className={`flex flex-1 items-end gap-1 rounded-sm p-1.5 ${option.card}`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1/3 rounded-full ${option.accent}`}
+                                />
+                                <span
+                                  className={`h-1.5 w-1/5 rounded-full ${option.line}`}
+                                />
+                              </span>
+                            </span>
+                          </span>
+                          <span
+                            className={`flex items-center justify-between gap-2 border-t px-3 py-2.5 ${selected ? "border-primary/30 bg-primary/10" : "border-outline-variant/20 bg-surface-container-low"}`}
+                          >
+                            <span
+                              className={`flex items-center gap-2 font-mono text-xs ${selected ? "font-semibold text-primary" : "text-on-surface"}`}
+                            >
+                              <Icon size={14} aria-hidden="true" />
+                              {option.label}
+                            </span>
+                            <RadioDot selected={selected} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingRow>
+              </SettingsCard>
+
+              <SettingsCard
+                id="settings-sound-heading"
+                title="Sound & Metronome"
+                icon={AudioLines}
+              >
+                <SettingRow
+                  title="Master Volume"
+                  description="Overall loudness of every sound in the studio."
+                  layout="stacked"
+                >
+                  <div className="flex items-center gap-3">
+                    <VolumeIcon
+                      size={16}
+                      aria-hidden="true"
+                      className="shrink-0 text-on-surface-variant"
+                    />
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={settings.soundVolume}
+                      aria-label="Master volume"
+                      aria-valuetext={`${volumePercent}%`}
+                      onChange={(event) =>
+                        onUpdateSettings({
+                          soundVolume: parseFloat(event.target.value),
+                        })
+                      }
+                      style={
+                        {
+                          "--settings-range-fill": `${volumePercent}%`,
+                        } as React.CSSProperties
+                      }
+                      className="settings-range min-w-0 flex-1"
+                    />
+                    <span className="w-11 shrink-0 text-right font-mono text-xs font-bold tabular-nums text-primary">
+                      {volumePercent}%
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  </div>
+                </SettingRow>
+                <SettingRow
+                  title="Default Metronome Sound"
+                  description="The click used whenever the metronome plays."
+                  layout="stacked"
+                >
+                  <Segmented
+                    label="Default metronome sound"
+                    value={settings.metronomeSound}
+                    options={METRONOME_SOUNDS}
+                    onChange={(metronomeSound) =>
+                      onUpdateSettings({ metronomeSound })
+                    }
+                    className="grid-cols-2 sm:grid-cols-4"
+                  />
+                </SettingRow>
+                <SwitchRow
+                  title="First-beat Accent"
+                  description="Accent the first beat of each metronome bar."
+                  checked={settings.metronomeAccentEnabled}
+                  onChange={(checked) =>
+                    onUpdateSettings({ metronomeAccentEnabled: checked })
+                  }
+                />
+              </SettingsCard>
+
+              <SettingsCard
+                id="settings-timer-heading"
+                title="Timer"
+                icon={Timer}
+              >
+                <SwitchRow
+                  title="Sync Practice Timer"
+                  description="Start the practice tracker with the timer, and pause it when the timer is paused, stopped, or finished."
+                  checked={settings.syncPracticeTimerWithTimer}
+                  onChange={(checked) =>
+                    onUpdateSettings({ syncPracticeTimerWithTimer: checked })
+                  }
+                />
+                <SwitchRow
+                  title="Stop Metronome When Timer Ends"
+                  description="Stop playback automatically when a timed practice finishes."
+                  checked={settings.stopMetronomeOnTimerEnd}
+                  onChange={(checked) =>
+                    onUpdateSettings({ stopMetronomeOnTimerEnd: checked })
+                  }
+                />
+                <SwitchRow
+                  title="Desktop Timer Notifications"
+                  description="Show a notification when a timer finishes. Browser permission is required."
+                  checked={settings.timerNotificationsEnabled}
+                  onChange={() => void toggleTimerNotifications()}
+                >
+                  {notificationError && (
+                    <p
+                      role="status"
+                      className="-mt-1 flex items-start gap-2 px-4 pb-4 text-xs text-error"
+                    >
+                      <TriangleAlert
+                        size={14}
+                        aria-hidden="true"
+                        className="mt-px shrink-0"
+                      />
+                      {notificationError}
+                    </p>
+                  )}
+                </SwitchRow>
+              </SettingsCard>
+
+              <SettingsCard
+                id="settings-help-heading"
+                title="Help & Updates"
+                icon={LifeBuoy}
+              >
+                <LinkRow
+                  icon={RotateCcw}
+                  title="Restart Tour"
+                  description="Start the introductory walkthrough again."
+                  onClick={() => {
+                    onClose();
+                    onRestartTour();
+                  }}
+                />
+                {canOpenReleaseAnnouncement && onOpenReleaseAnnouncement && (
+                  <LinkRow
+                    icon={Sparkles}
+                    title="Latest Update"
+                    description="Revisit the highlights of the newest release."
+                    onClick={onOpenReleaseAnnouncement}
+                  />
+                )}
+                <LinkRow
+                  icon={Newspaper}
+                  title="Patch Notes"
+                  description="Read about the latest features and changes."
+                  onClick={onOpenUpdates}
+                />
+              </SettingsCard>
+            </div>
+
+            {/* Tasks */}
+            <div
+              role="tabpanel"
+              id="settings-panel-tasks"
+              aria-labelledby="settings-tab-tasks"
+              hidden={activeTab !== "tasks"}
+              className="settings-panel-enter space-y-4"
+            >
+              <SettingsCard
+                id="settings-new-tasks-heading"
+                title="New Tasks"
+                icon={CalendarClock}
+              >
+                <SettingRow
+                  title="Default Task Duration"
+                  titleId="task-default-duration-heading"
+                  description="Applied to new tasks, you can still change each task."
+                >
+                  <SelectField
+                    value={settings.taskDefaultDuration}
+                    onChange={(event) =>
+                      onUpdateSettings({
+                        taskDefaultDuration: event.target.value as
+                          | "forever"
+                          | "week"
+                          | "month"
+                          | "year"
+                          | "custom",
+                      })
+                    }
+                    aria-label="Default duration for new tasks"
+                    className="w-full shrink-0 sm:w-48"
+                  >
+                    <option value="forever">No limit</option>
+                    <option value="week">This week</option>
+                    <option value="month">This month</option>
+                    <option value="year">This year</option>
+                    <option value="custom">Custom duration</option>
+                  </SelectField>
+                </SettingRow>
+                {settings.taskDefaultDuration === "custom" && (
+                  <div className="flex flex-col gap-3 bg-surface-container-low/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                    <label
+                      htmlFor="task-default-custom-duration"
+                      className="font-mono text-xs font-semibold text-on-surface"
+                    >
+                      Custom Duration
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        id="task-default-custom-duration"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={999}
+                        step={1}
+                        value={customDurationDraft}
+                        onFocus={(event) => event.currentTarget.select()}
+                        onClick={(event) => event.currentTarget.select()}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setCustomDurationDraft(value);
+                          const duration = Number(value);
+                          if (
+                            Number.isInteger(duration) &&
+                            duration >= 1 &&
+                            duration <= 999
+                          ) {
+                            onUpdateSettings({
+                              taskDefaultCustomDuration: duration,
+                            });
+                          }
+                        }}
+                        onBlur={() =>
+                          setCustomDurationDraft(
+                            String(settings.taskDefaultCustomDuration),
+                          )
+                        }
+                        className={`${FIELD} w-20 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                      />
+                      <SelectField
+                        value={settings.taskDefaultCustomUnit}
+                        onChange={(event) =>
+                          onUpdateSettings({
+                            taskDefaultCustomUnit: event.target.value as
+                              | "weeks"
+                              | "months"
+                              | "years",
+                          })
+                        }
+                        aria-label="Custom task duration unit"
+                        className="w-32"
+                      >
+                        {settings.taskDefaultCustomUnit === "days" && (
+                          <option value="days" hidden disabled>
+                            days (legacy)
+                          </option>
+                        )}
+                        <option value="weeks">weeks</option>
+                        <option value="months">months</option>
+                        <option value="years">years</option>
+                      </SelectField>
+                      <span className="font-mono text-xs text-on-surface-variant">
+                        from creation
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </SettingsCard>
+
+              <SettingsCard
+                id="settings-practice-flow-heading"
+                title="Practice Flow"
+                icon={Workflow}
+              >
+                <SwitchRow
+                  title="Auto-advance Timed Tasks"
+                  description="Start the next task automatically when its timer ends."
+                  checked={autoAdvanceTimedTasks}
+                  onChange={onToggleAutoAdvanceTimedTasks}
+                >
+                  {autoAdvanceTimedTasks && (
+                    <div className="mx-4 mb-4 flex flex-col gap-2 rounded-lg border border-outline-variant/30 bg-surface-container-low px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <label
+                        htmlFor="settings-auto-advance-delay"
+                        className="font-mono text-xs text-on-surface-variant"
+                      >
+                        Wait before next task
+                      </label>
+                      <SelectField
+                        id="settings-auto-advance-delay"
+                        value={autoAdvanceDelaySeconds}
+                        onChange={(event) =>
+                          onChangeAutoAdvanceDelaySeconds(
+                            Number(event.target.value),
+                          )
+                        }
+                        aria-label="Delay before advancing to the next task"
+                        className="w-full sm:w-44"
+                      >
+                        {AUTO_ADVANCE_DELAYS.map((delay) => (
+                          <option key={delay.value} value={delay.value}>
+                            {delay.label}
+                          </option>
+                        ))}
+                      </SelectField>
+                    </div>
+                  )}
+                </SwitchRow>
+                <SwitchRow
+                  title="Automatic Task Setup"
+                  description="Automatically configure the dashboard from the active task (scale, tempo, duration)."
+                  checked={autoConfigureDashboardFromTask}
+                  onChange={onToggleAutoConfigureDashboardFromTask}
+                />
+                <SettingRow
+                  title="Daily Task Completion"
+                  titleId="daily-task-completion-heading"
+                  description="Choose what happens to the Practice Tracker after the last task."
+                  layout="stacked"
+                >
+                  <OptionCards
+                    label="Daily task completion behavior"
+                    value={completionBehavior}
+                    options={COMPLETION_OPTIONS}
+                    onChange={onUpdateCompletionBehavior}
+                  />
+                </SettingRow>
+              </SettingsCard>
+
+              <SettingsCard
+                id="settings-suggestions-heading"
+                title="Suggestions & Tags"
+                icon={Tags}
+              >
+                <SettingRow
+                  title="Task Instrument Suggestions"
+                  titleId="task-instrument-suggestions-heading"
+                  description="Choose which instrument's techniques and exercises appear in task suggestions."
+                  layout="stacked"
+                >
+                  <Segmented
+                    label="Task instrument suggestions"
+                    value={settings.taskInstrumentFilter}
+                    options={[
+                      {
+                        value: "guitar",
+                        label: "Guitar",
+                        icon: <Guitar size={14} aria-hidden="true" />,
+                      },
+                      {
+                        value: "piano",
+                        label: "Piano",
+                        icon: <Piano size={14} aria-hidden="true" />,
+                      },
+                      {
+                        value: "both",
+                        label: "Both",
+                        icon: <Layers size={14} aria-hidden="true" />,
+                      },
+                    ]}
+                    onChange={(taskInstrumentFilter) =>
+                      onUpdateSettings({ taskInstrumentFilter })
+                    }
+                  />
+                </SettingRow>
+                <SettingRow
+                  title="Daily Task Tag Colors"
+                  titleId="task-tag-colors-heading"
+                  description="Show every task tag in the simple gray style or in full color."
+                  layout="stacked"
+                >
+                  <Segmented
+                    label="Daily task tag colors"
+                    value={settings.taskTagsColored ? "colored" : "gray"}
+                    options={(["gray", "colored"] as const).map((style) => ({
+                      value: style,
+                      label: style === "gray" ? "Gray" : "Colored",
+                      icon: (
+                        <span aria-hidden="true" className="flex gap-0.5">
+                          {TAG_COLOR_PREVIEWS[style].map((color) => (
+                            <span
+                              key={color}
+                              className={`h-2 w-2 rounded-full ${color}`}
+                            />
+                          ))}
+                        </span>
+                      ),
+                    }))}
+                    onChange={(style) =>
+                      onUpdateSettings({ taskTagsColored: style === "colored" })
+                    }
+                  />
+                </SettingRow>
+              </SettingsCard>
+
+              <details
+                aria-labelledby="custom-task-tags-heading"
+                className="group overflow-hidden rounded-xl border border-outline-variant/30 bg-surface-container shadow-sm"
+              >
+                <summary
+                  className={`flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 transition-colors hover:bg-on-surface/[0.04] [&::-webkit-details-marker]:hidden ${INSET_FOCUS_RING}`}
+                >
+                  <Tag
+                    size={15}
+                    aria-hidden="true"
+                    className="shrink-0 text-primary"
+                  />
+                  <h3
+                    id="custom-task-tags-heading"
+                    className="min-w-0 flex-1 font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-on-surface"
+                  >
+                    Custom Tags
+                  </h3>
+                  <span className="rounded-full border border-outline-variant/30 bg-surface-container-high px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-on-surface-variant">
+                    {customTags.length}
+                  </span>
+                  <span className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant">
+                    <span className="group-open:hidden">Manage</span>
+                    <span className="hidden group-open:inline">Hide</span>
+                    <ChevronDown
+                      size={14}
+                      aria-hidden="true"
+                      className="transition-transform group-open:rotate-180"
+                    />
+                  </span>
+                </summary>
+                <div className="space-y-4 border-t border-outline-variant/20 px-4 py-4">
+                  <p className="text-xs leading-relaxed text-on-surface-variant">
+                    Create tags for your practice tasks, organize them, or
+                    remove them from suggestions.
+                  </p>
+                  <form
+                    onSubmit={createCustomTag}
+                    className="space-y-3 rounded-lg border border-outline-variant/30 bg-surface-container-low p-3"
+                  >
+                    <label
+                      htmlFor="new-custom-task-tag"
+                      className="block font-mono text-xs font-semibold text-on-surface"
+                    >
+                      New tag
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="new-custom-task-tag"
+                        value={newCustomTag}
+                        onChange={(event) =>
+                          setNewCustomTag(event.target.value)
+                        }
+                        placeholder="e.g. Sight reading"
+                        maxLength={48}
+                        enterKeyHint="done"
+                        className={`${FIELD} min-w-0 flex-1 bg-surface-container`}
+                      />
+                      <button
+                        type="submit"
+                        disabled={!newCustomTag.trim()}
+                        className={`${BUTTON} ${SELECTED_FILL} hover:opacity-90`}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        Add tag
+                      </button>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Category for the new tag"
+                      className="flex flex-wrap items-center gap-1.5"
+                    >
+                      <span className="mr-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                        Category
+                      </span>
                       {CUSTOM_TAG_CATEGORIES.map((category) => (
                         <button
                           key={category}
                           type="button"
-                          aria-label={`${category} category for ${tag.name}`}
-                          aria-pressed={tag.category === category}
-                          onClick={() =>
-                            setCustomTags(
-                              setSavedCustomTagCategory(tag.name, category),
-                            )
-                          }
-                          className={`rounded-md border px-2 py-1 text-[10px] capitalize transition-colors ${
-                            tag.category === category
-                              ? "border-primary/50 bg-primary/15 font-semibold text-primary"
-                              : "border-outline-variant/25 text-on-surface-variant hover:border-outline-variant hover:text-on-surface"
-                          }`}
+                          aria-pressed={newCustomTagCategory === category}
+                          onClick={() => setNewCustomTagCategory(category)}
+                          className={tagChipClass(
+                            newCustomTagCategory === category,
+                          )}
                         >
                           {category}
                         </button>
                       ))}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          removeSavedCustomTag(tag.name);
-                          setCustomTags(getSavedCustomTagEntries());
-                        }}
-                        aria-label={`Remove ${tag.name} from saved task tags`}
-                        title={`Remove ${tag.name}`}
-                        className="ml-1 flex h-8 w-8 items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-error/15 hover:text-error"
-                      >
-                        <X size={15} />
-                      </button>
                     </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="rounded border border-dashed border-outline-variant/40 px-3 py-4 text-center font-mono text-[11px] text-on-surface-variant">
-                No custom tags saved yet.
-              </p>
-            )}
-          </details>
-
-          <span
-            className={
-              activeTab === "instrument"
-                ? "font-mono text-xs font-semibold text-on-surface-variant block uppercase tracking-wider"
-                : "hidden"
-            }
-          >
-            Instrument
-          </span>
-
-          <fieldset
-            className={
-              activeTab === "instrument" ? "min-w-0 space-y-3" : "hidden"
-            }
-          >
-            <legend className="font-mono text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
-              Available Instruments
-            </legend>
-            <div className="grid grid-cols-3 gap-2">
-              {INSTRUMENT_ORDER.map((instrument) => {
-                const selected = enabledInstruments.includes(instrument);
-                const Icon =
-                  instrument === "bass"
-                    ? BassIcon
-                    : instrument === "piano"
-                      ? Piano
-                      : Guitar;
-                return (
-                  <label
-                    key={instrument}
-                    className={`relative flex min-h-20 min-w-0 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border px-2 py-3 font-mono text-xs transition-colors focus-within:ring-2 focus-within:ring-primary/50 ${selected ? "border-primary/50 bg-primary/10 text-primary" : "border-outline-variant/30 bg-surface-container text-on-surface-variant hover:border-outline-variant hover:bg-surface-container-high"}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      disabled={enabledInstruments.length === 1 && selected}
-                      onChange={(event) => {
-                        const next = INSTRUMENT_ORDER.filter((candidate) =>
-                          candidate === instrument
-                            ? event.target.checked
-                            : enabledInstruments.includes(candidate),
-                        );
-                        onUpdateSettings({
-                          enabledInstruments: next,
-                          ...(!next.includes(settings.defaultInstrument)
-                            ? { defaultInstrument: next[0] }
-                            : {}),
-                        });
-                      }}
-                      className="absolute right-2 top-2 h-3.5 w-3.5 cursor-pointer accent-primary disabled:cursor-default disabled:opacity-60"
-                    />
-                    <Icon size={22} strokeWidth={1.75} />
-                    <span className="capitalize font-semibold">
-                      {instrument}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          {/* Default Instrument */}
-          <div
-            className={
-              activeTab === "instrument"
-                ? "flex min-w-0 flex-col gap-3 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <div>
-              <span className="font-mono text-xs font-semibold text-on-surface block">
-                Default Instrument
-              </span>
-              <span className="text-[11px] text-on-surface-variant">
-                Used as the starting instrument across the app, to display its
-                tasks and attribute new practice statistics.
-              </span>
+                  </form>
+                  {customTags.length > 0 ? (
+                    <ul className="space-y-2" aria-label="Saved custom tags">
+                      {customTags.map((tag) => (
+                        <li
+                          key={tag.name}
+                          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5 rounded-lg border border-outline-variant/25 bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
+                        >
+                          <span className="min-w-0 wrap-break-word font-mono text-sm font-medium text-on-surface">
+                            {tag.name}
+                          </span>
+                          <div
+                            role="group"
+                            aria-label={`Category for ${tag.name}`}
+                            className="col-span-2 row-start-2 flex flex-wrap items-center gap-1.5 sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                          >
+                            {CUSTOM_TAG_CATEGORIES.map((category) => (
+                              <button
+                                key={category}
+                                type="button"
+                                aria-label={`${category} category for ${tag.name}`}
+                                aria-pressed={tag.category === category}
+                                onClick={() =>
+                                  setCustomTags(
+                                    setSavedCustomTagCategory(
+                                      tag.name,
+                                      category,
+                                    ),
+                                  )
+                                }
+                                className={tagChipClass(
+                                  tag.category === category,
+                                )}
+                              >
+                                {category}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeSavedCustomTag(tag.name);
+                              setCustomTags(getSavedCustomTagEntries());
+                            }}
+                            aria-label={`Remove ${tag.name} from saved task tags`}
+                            title={`Remove ${tag.name}`}
+                            className={`col-start-2 row-start-1 flex h-9 w-9 items-center justify-center justify-self-end rounded-lg text-on-surface-variant transition-colors hover:bg-error/15 hover:text-error sm:col-start-3 ${FOCUS_RING}`}
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-outline-variant/40 px-4 py-6 text-center">
+                      <Tag
+                        size={18}
+                        aria-hidden="true"
+                        className="text-on-surface-variant"
+                      />
+                      <p className="font-mono text-[11px] text-on-surface-variant">
+                        No custom tags saved yet.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </details>
             </div>
 
+            {/* Instrument */}
             <div
-              role="group"
-              aria-label="Default instrument"
-              className="flex min-w-0 items-center gap-1 bg-surface-container p-1 rounded-lg border border-outline-variant/30"
+              role="tabpanel"
+              id="settings-panel-instrument"
+              aria-labelledby="settings-tab-instrument"
+              hidden={activeTab !== "instrument"}
+              className="settings-panel-enter space-y-4"
             >
-              {enabledInstruments.includes("guitar") && (
-                <button
-                  type="button"
-                  aria-pressed={settings.defaultInstrument === "guitar"}
-                  onClick={() =>
-                    onUpdateSettings({ defaultInstrument: "guitar" })
-                  }
-                  className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2 py-2 rounded text-xs font-mono transition-colors ${
-                    settings.defaultInstrument === "guitar"
-                      ? "bg-primary text-on-primary font-bold"
-                      : "text-on-surface-variant hover:text-on-surface"
-                  }`}
-                >
-                  <Guitar size={13} />
-                  <span>Guitar</span>
-                </button>
-              )}
-              {enabledInstruments.includes("bass") && (
-                <button
-                  type="button"
-                  aria-pressed={settings.defaultInstrument === "bass"}
-                  onClick={() =>
-                    onUpdateSettings({ defaultInstrument: "bass" })
-                  }
-                  className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2 py-2 rounded text-xs font-mono transition-colors ${settings.defaultInstrument === "bass" ? "bg-primary text-on-primary font-bold" : "text-on-surface-variant hover:text-on-surface"}`}
-                >
-                  <BassIcon size={13} />
-                  <span>Bass</span>
-                </button>
-              )}
-              {enabledInstruments.includes("piano") && (
-                <button
-                  type="button"
-                  aria-pressed={settings.defaultInstrument === "piano"}
-                  onClick={() =>
-                    onUpdateSettings({ defaultInstrument: "piano" })
-                  }
-                  className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2 py-2 rounded text-xs font-mono transition-colors ${
-                    settings.defaultInstrument === "piano"
-                      ? "bg-primary text-on-primary font-bold"
-                      : "text-on-surface-variant hover:text-on-surface"
-                  }`}
-                >
-                  <Piano size={13} />
-                  <span>Piano</span>
-                </button>
-              )}
-            </div>
-          </div>
+              <SettingsCard
+                id="settings-instruments-heading"
+                title="Instruments"
+                icon={Music2}
+              >
+                <div className="space-y-4 px-4 py-4">
+                  <fieldset className="min-w-0">
+                    <legend className="font-mono text-xs font-semibold text-on-surface">
+                      Available Instruments
+                    </legend>
+                    <p className="mt-1 text-xs leading-relaxed text-on-surface-variant">
+                      Choose which instruments appear across the app.
+                    </p>
+                    <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
+                      {INSTRUMENT_ORDER.map((instrument) => {
+                        const selected =
+                          enabledInstruments.includes(instrument);
+                        const locked =
+                          selected && enabledInstruments.length === 1;
+                        const Icon = INSTRUMENT_ICONS[instrument];
+                        return (
+                          <label
+                            key={instrument}
+                            title={
+                              locked
+                                ? "Keep at least one instrument enabled"
+                                : undefined
+                            }
+                            className={`relative flex min-h-24 min-w-0 select-none flex-col items-center justify-center gap-2 rounded-xl border px-2 pb-3 pt-4 font-mono text-xs transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary ${locked ? "cursor-not-allowed" : "cursor-pointer"} ${selected ? "border-primary/60 bg-primary/10 text-primary" : "border-outline-variant/30 bg-surface-container-low text-on-surface-variant hover:border-outline-variant hover:text-on-surface"}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              disabled={locked}
+                              onChange={(event) => {
+                                const next = INSTRUMENT_ORDER.filter(
+                                  (candidate) =>
+                                    candidate === instrument
+                                      ? event.target.checked
+                                      : enabledInstruments.includes(candidate),
+                                );
+                                onUpdateSettings({
+                                  enabledInstruments: next,
+                                  ...(!next.includes(settings.defaultInstrument)
+                                    ? { defaultInstrument: next[0] }
+                                    : {}),
+                                });
+                              }}
+                              className="sr-only"
+                            />
+                            <span
+                              aria-hidden="true"
+                              className={`absolute right-2 top-2 flex h-4.5 w-4.5 items-center justify-center rounded-[5px] border transition-colors ${selected ? "border-primary bg-primary text-[color:var(--color-on-primary)]" : "border-outline-variant bg-surface-container"}`}
+                            >
+                              {selected && <Check size={12} strokeWidth={3} />}
+                            </span>
+                            <Icon
+                              size={24}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span className="font-semibold capitalize">
+                              {instrument}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {enabledInstruments.length === 1 && (
+                      <p className="mt-2 text-[11px] text-on-surface-variant">
+                        At least one instrument must stay enabled.
+                      </p>
+                    )}
+                  </fieldset>
 
-          {/* Instrument Size */}
-          <div
-            className={
-              activeTab === "instrument"
-                ? "space-y-2 pt-2 border-t border-outline-variant/20"
-                : "hidden"
-            }
-          >
-            <label className="font-mono text-xs font-semibold text-on-surface block">
-              Instrument Size (Notes/Keys)
-            </label>
-            {(() => {
-              const sizes = ["small", "medium", "large", "xlarge"] as const;
-              const labels = ["Small", "Medium", "Large", "X-Large"];
-              const currentIndex = sizes.indexOf(
-                settings.fretboardNoteSize || "medium",
-              );
-
-              return (
-                <div className="px-1">
-                  <input
-                    type="range"
-                    min="0"
-                    max="3"
-                    step="1"
-                    value={currentIndex >= 0 ? currentIndex : 1}
-                    onChange={(e) => {
-                      const newIndex = parseInt(e.target.value, 10);
-                      onUpdateSettings({
-                        fretboardNoteSize: sizes[newIndex],
-                      });
-                    }}
-                    className="w-full h-1.5 bg-surface-container-highest rounded-lg appearance-none cursor-pointer accent-primary"
-                  />
-                  <div className="flex justify-between mt-2 text-[10px] font-mono text-on-surface-variant px-1">
-                    {labels.map((label, idx) => (
-                      <span
-                        key={label}
-                        className={
-                          currentIndex === idx ? "text-primary font-bold" : ""
-                        }
-                      >
-                        {label}
-                      </span>
-                    ))}
+                  <div className="space-y-3 border-t border-outline-variant/20 pt-4">
+                    <div>
+                      <h4 className="font-mono text-xs font-semibold text-on-surface">
+                        Default Instrument
+                      </h4>
+                      <p className="mt-1 text-xs leading-relaxed text-on-surface-variant">
+                        Used as the starting instrument across the app, to
+                        display its tasks and attribute new practice
+                        statistics.
+                      </p>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Default instrument"
+                      className="grid auto-cols-fr grid-flow-col gap-1 rounded-lg border border-outline-variant/30 bg-surface-container-low p-1"
+                    >
+                      {enabledInstruments.map((instrument) => {
+                        const selected =
+                          settings.defaultInstrument === instrument;
+                        const Icon = INSTRUMENT_ICONS[instrument];
+                        return (
+                          <button
+                            key={instrument}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() =>
+                              onUpdateSettings({
+                                defaultInstrument: instrument,
+                              })
+                            }
+                            className={`flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 font-mono text-xs transition-colors sm:min-h-9 ${FOCUS_RING} ${selected ? `${SELECTED_FILL} font-semibold` : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"}`}
+                          >
+                            <Icon size={14} aria-hidden="true" />
+                            <span>{INSTRUMENT_LABELS[instrument]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              );
-            })()}
-          </div>
+              </SettingsCard>
 
-          {/* Default Guitar Tuning */}
-          <div
-            className={
-              activeTab === "instrument"
-                ? "space-y-1.5 pt-2 border-t border-outline-variant/20"
-                : "hidden"
-            }
-          >
-            <label className="font-mono text-xs font-semibold text-on-surface block">
-              Default Guitar Tuning
-            </label>
-            <select
-              value={settings.defaultTuning}
-              onChange={(e) =>
-                onUpdateSettings({ defaultTuning: e.target.value })
-              }
-              className="w-full bg-surface-container border border-outline-variant/30 rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:outline-none focus:border-primary"
-            >
-              {GUITAR_TUNINGS.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.name} ({t.strings.join(" ")})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Fret Count */}
-          <div
-            className={
-              activeTab === "instrument"
-                ? "space-y-1.5 pt-2 border-t border-outline-variant/20"
-                : "hidden"
-            }
-          >
-            <label className="font-mono text-xs font-semibold text-on-surface block">
-              Fretboard Length
-            </label>
-            <div className="grid grid-cols-5 gap-2">
-              {[12, 15, 21, 22, 24].map((cnt) => (
-                <button
-                  key={cnt}
-                  onClick={() => onUpdateSettings({ fretCount: cnt })}
-                  className={`py-2 rounded font-mono text-xs border transition-all ${
-                    settings.fretCount === cnt
-                      ? "bg-primary text-on-primary border-primary font-bold"
-                      : "bg-surface-container border-outline-variant/30 text-on-surface-variant hover:text-on-surface"
-                  }`}
-                >
-                  {cnt} Frets
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Metronome Sound */}
-          <div
-            className={
-              activeTab === "general"
-                ? "space-y-1.5 pt-2 border-t border-outline-variant/20"
-                : "hidden"
-            }
-          >
-            <label className="font-mono text-xs font-semibold text-on-surface block">
-              Default Metronome Timbre
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(["click", "woodblock", "tick", "beep"] as const).map(
-                (sound) => (
-                  <button
-                    key={sound}
-                    onClick={() => onUpdateSettings({ metronomeSound: sound })}
-                    className={`py-2 px-1 rounded font-mono text-[11px] uppercase border transition-all ${
-                      settings.metronomeSound === sound
-                        ? "bg-primary text-on-primary border-primary font-bold"
-                        : "bg-surface-container border-outline-variant/30 text-on-surface-variant hover:text-on-surface"
-                    }`}
-                  >
-                    {sound}
-                  </button>
-                ),
-              )}
-            </div>
-          </div>
-
-          <div
-            className={
-              activeTab === "general"
-                ? "flex items-center justify-between gap-4 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-          >
-            <div>
-              <span className="font-mono text-xs font-semibold text-on-surface block">
-                First-beat accent
-              </span>
-              <span className="text-[11px] text-on-surface-variant">
-                Accent the first beat of each metronome bar.
-              </span>
-            </div>
-            <ToggleSwitch
-              checked={settings.metronomeAccentEnabled}
-              label="First-beat accent"
-              onChange={(checked) =>
-                onUpdateSettings({ metronomeAccentEnabled: checked })
-              }
-            />
-          </div>
-
-          <section
-            className={
-              activeTab === "general"
-                ? "flex flex-col gap-4 border-t border-outline-variant/20 pt-4"
-                : "hidden"
-            }
-            aria-label="Timer behavior"
-          >
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <span className="font-mono text-xs font-semibold text-on-surface block">
-                  Sync Practice Timer
-                </span>
-                <span className="text-[11px] text-on-surface-variant">
-                  Start the practice tracker with the timer, and pause it when
-                  the timer is paused, stopped, or finished.
-                </span>
-              </div>
-              <ToggleSwitch
-                checked={settings.syncPracticeTimerWithTimer}
-                label="Sync practice tracker with timer"
-                onChange={(checked) =>
-                  onUpdateSettings({ syncPracticeTimerWithTimer: checked })
-                }
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-4 border-t border-outline-variant/20 pt-4">
-              <div>
-                <span className="font-mono text-xs font-semibold text-on-surface block">
-                  Stop Metronome When Timer Ends
-                </span>
-                <span className="text-[11px] text-on-surface-variant">
-                  Stop playback automatically when a timed practice finishes.
-                </span>
-              </div>
-              <ToggleSwitch
-                checked={settings.stopMetronomeOnTimerEnd}
-                label="Stop metronome when timer ends"
-                onChange={(checked) =>
-                  onUpdateSettings({ stopMetronomeOnTimerEnd: checked })
-                }
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-4 border-t border-outline-variant/20 pt-4">
-              <div>
-                <span className="font-mono text-xs font-semibold text-on-surface block">
-                  Desktop Timer Notifications
-                </span>
-                <span className="text-[11px] text-on-surface-variant">
-                  Show a notification when a timer finishes. Browser permission
-                  is required.
-                </span>
-                {notificationError && (
-                  <span
-                    className="mt-1 block text-[11px] text-error"
-                    role="status"
-                  >
-                    {notificationError}
-                  </span>
-                )}
-              </div>
-              <ToggleSwitch
-                checked={settings.timerNotificationsEnabled}
-                label="Enable desktop timer notifications"
-                onChange={() => void toggleTimerNotifications()}
-              />
-            </div>
-
-            <div
-              className={
-                activeTab === "general"
-                  ? "flex flex-col gap-3 border-t border-outline-variant/20 pt-4 sm:flex-row sm:items-center sm:justify-between"
-                  : "hidden"
-              }
-            >
-              <div>
-                <span className="font-mono text-xs font-semibold text-on-surface block">
-                  Restart Tour
-                </span>
-                <span className="text-[11px] text-on-surface-variant">
-                  Start the introductory walkthrough again.
-                </span>
-              </div>
-              <button
-                onClick={() => {
-                  onClose();
-                  onRestartTour();
-                }}
-                className="flex shrink-0 items-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-3.5 py-2 font-mono text-xs text-on-surface transition-colors hover:bg-surface-container-high"
+              <SettingsCard
+                id="settings-instrument-layout-heading"
+                title="Size & Layout"
+                icon={Ruler}
               >
-                <RotateCcw size={14} />
-                Restart Tour
-              </button>
-            </div>
-          </section>
-
-          <div
-            className={
-              activeTab === "general"
-                ? "flex flex-col gap-3 border-t border-outline-variant/20 pt-4 sm:flex-row sm:items-center sm:justify-between"
-                : "hidden"
-            }
-          >
-            <div>
-              <span className="flex items-center gap-2 font-mono text-xs font-semibold text-on-surface">
-                What’s new
-              </span>
-              <span className="mt-1 block text-[11px] text-on-surface-variant">
-                Read about the latest features and changes.
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {canOpenReleaseAnnouncement && onOpenReleaseAnnouncement && (
-                <button
-                  type="button"
-                  onClick={onOpenReleaseAnnouncement}
-                  className="flex shrink-0 items-center justify-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-3.5 py-2 font-mono text-xs text-on-surface transition-colors hover:bg-surface-container-high"
-                >
-                  View latest update
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onOpenUpdates}
-                className="flex shrink-0 items-center justify-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-3.5 py-2 font-mono text-xs text-on-surface transition-colors hover:bg-surface-container-high"
-              >
-                View patch notes
-              </button>
-            </div>
-          </div>
-
-          {/* Fretboard Theme */}
-          <div
-            className={
-              activeTab === "instrument"
-                ? "space-y-1.5 pt-4 border-t border-outline-variant/20"
-                : "hidden"
-            }
-          >
-            <span className="font-mono text-xs font-semibold text-on-surface-variant block uppercase tracking-wider">
-              Fretboard Design
-            </span>
-            <label className="font-mono text-xs font-semibold text-on-surface block mt-2">
-              Visual Theme
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {(
-                [
-                  {
-                    id: "original",
-                    label: "Original",
-                    bgClass:
-                      settings.theme === "dark"
-                        ? "bg-[#353534]"
-                        : "bg-surface-container-highest/60",
-                    borderClass: "border-outline-variant/40",
-                    stringClass: "bg-outline-variant",
-                  },
-                  {
-                    id: "ebony",
-                    label: "Ebony",
-                    bgClass:
-                      "bg-[#252525] bg-gradient-to-b from-[#2a2a2a] to-[#202020]",
-                    borderClass: "border-[#404040]",
-                    stringClass: "bg-outline-variant",
-                  },
-                  {
-                    id: "maple",
-                    label: "Maple",
-                    bgClass:
-                      "bg-[#e8d5b5] bg-gradient-to-b from-[#ebd9bb] to-[#dfcbad]",
-                    borderClass: "border-black/20",
-                    stringClass: "bg-black/60",
-                  },
-                  {
-                    id: "rosewood",
-                    label: "Rosewood",
-                    bgClass:
-                      "bg-[#4a2618] bg-gradient-to-b from-[#4f291a] to-[#402114]",
-                    borderClass: "border-[#d1b09b]/30",
-                    stringClass: "bg-[#d1b09b]/60",
-                  },
-                  {
-                    id: "high-contrast",
-                    label: "High Contrast",
-                    bgClass: "bg-black",
-                    borderClass: "border-white",
-                    stringClass: "bg-white",
-                  },
-                ] as const
-              ).map((themeOption) => (
-                <button
-                  key={themeOption.id}
-                  onClick={() =>
-                    onUpdateSettings({ fretboardTheme: themeOption.id })
-                  }
-                  className={`flex flex-col items-center gap-2 p-2 rounded-lg border transition-all ${
-                    settings.fretboardTheme === themeOption.id
-                      ? "bg-primary/5 border-primary shadow-sm ring-1 ring-primary"
-                      : "bg-surface border-outline-variant/30 hover:border-primary/50"
-                  }`}
+                <SettingRow
+                  title="Instrument Size"
+                  description="Size of the notes on the fretboard and the keys on the piano."
+                  layout="stacked"
                 >
                   <div
-                    className={`w-full h-10 rounded border ${themeOption.bgClass} ${themeOption.borderClass} relative overflow-hidden flex flex-col justify-evenly shadow-inner`}
+                    role="group"
+                    aria-label="Instrument size"
+                    className="grid grid-cols-4 gap-1 rounded-lg border border-outline-variant/30 bg-surface-container-low p-1"
                   >
-                    {/* Tiny decorative inlays */}
-                    <div className="absolute inset-0 flex items-center justify-center opacity-50">
-                      <div
-                        className={`w-1.5 h-1.5 rounded-full ${themeOption.id === "high-contrast" ? "bg-white" : "bg-current"} ${themeOption.id === "maple" ? "text-black/30" : "text-white/30"}`}
-                      ></div>
-                    </div>
-                    {/* Strings */}
-                    <div
-                      className={`w-full h-px ${themeOption.stringClass} opacity-80`}
-                    ></div>
-                    <div
-                      className={`w-full h-px ${themeOption.stringClass} opacity-80`}
-                    ></div>
-                    <div
-                      className={`w-full h-px ${themeOption.stringClass} opacity-80`}
-                    ></div>
-                    <div
-                      className={`w-full h-px ${themeOption.stringClass} opacity-80`}
-                    ></div>
+                    {NOTE_SIZES.map((size) => {
+                      const selected =
+                        (settings.fretboardNoteSize || "medium") ===
+                        size.value;
+                      return (
+                        <button
+                          key={size.value}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            onUpdateSettings({ fretboardNoteSize: size.value })
+                          }
+                          className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-1.5 rounded-md px-1 py-2 font-mono text-[11px] transition-colors ${FOCUS_RING} ${selected ? `${SELECTED_FILL} font-semibold` : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="flex h-5 items-center justify-center"
+                          >
+                            <span
+                              className={`${size.dot} ${markerRounding} bg-current`}
+                            />
+                          </span>
+                          <span className="max-w-full truncate">
+                            {size.label}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </button>
-              ))}
-            </div>
-
-            {/* Color Vision Mode */}
-            <div className="mt-4 space-y-1.5">
-              <label className="font-mono text-xs font-semibold text-on-surface block">
-                Color Vision Mode
-              </label>
-              <span className="text-[10px] text-on-surface-variant mb-2 block">
-                Enhance visual accessibility using shapes and contrast
-              </span>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: "default", label: "Default" },
-                    { id: "colorblind", label: "Colorblind-Safe" },
-                    { id: "monochrome", label: "Monochrome" },
-                  ] as const
-                ).map((modeOption) => (
-                  <button
-                    key={modeOption.id}
-                    onClick={() =>
-                      onUpdateSettings({ fretboardColorMode: modeOption.id })
+                </SettingRow>
+                <SettingRow
+                  title="Default Guitar Tuning"
+                  description="Starting tuning for guitar fretboards."
+                >
+                  <SelectField
+                    value={settings.defaultTuning}
+                    onChange={(event) =>
+                      onUpdateSettings({ defaultTuning: event.target.value })
                     }
-                    className={`py-2 px-1 rounded font-mono text-[11px] border transition-all ${
-                      settings.fretboardColorMode === modeOption.id
-                        ? "bg-primary text-on-primary border-primary font-bold shadow-sm"
-                        : "bg-surface-container border-outline-variant/30 text-on-surface-variant hover:text-on-surface hover:border-primary/50"
-                    }`}
+                    aria-label="Default guitar tuning"
+                    className="w-full shrink-0 sm:w-64"
                   >
-                    {modeOption.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+                    {GUITAR_TUNINGS.map((tuning) => (
+                      <option key={tuning.name} value={tuning.name}>
+                        {tuning.name} ({tuning.strings.join(" ")})
+                      </option>
+                    ))}
+                  </SelectField>
+                </SettingRow>
+                <SettingRow
+                  title="Fretboard Length"
+                  description="Number of frets shown on the fretboard."
+                  layout="stacked"
+                >
+                  <Segmented
+                    label="Fretboard length"
+                    value={settings.fretCount}
+                    options={FRET_COUNTS}
+                    onChange={(fretCount) => onUpdateSettings({ fretCount })}
+                  />
+                </SettingRow>
+              </SettingsCard>
 
-            {/* Marker Shape */}
-            <div className="mt-4 space-y-1.5">
-              <label className="font-mono text-xs font-semibold text-on-surface block">
-                Note Marker Shape
-              </label>
-              <span className="text-[10px] text-on-surface-variant mb-2 block">
-                Shape is kept uniform across all sizes
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { id: "round", label: "Rounded" },
-                    { id: "square", label: "Square" },
-                  ] as const
-                ).map((shapeOption) => (
-                  <button
-                    key={shapeOption.id}
-                    onClick={() =>
-                      onUpdateSettings({ fretboardMarkerShape: shapeOption.id })
+              <SettingsCard
+                id="settings-fretboard-design-heading"
+                title="Fretboard Design"
+                icon={Paintbrush}
+              >
+                <SettingRow
+                  title="Visual Theme"
+                  description="Pick a wood finish or a high-contrast style."
+                  layout="stacked"
+                >
+                  <div
+                    role="group"
+                    aria-label="Fretboard visual theme"
+                    className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-3 lg:grid-cols-5"
+                  >
+                    {fretboardThemes.map((theme) => {
+                      const selected = settings.fretboardTheme === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            onUpdateSettings({ fretboardTheme: theme.id })
+                          }
+                          className={`flex min-w-0 flex-col gap-2 rounded-lg border p-2 text-left transition-colors ${FOCUS_RING} ${selected ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-outline-variant/30 bg-surface-container-low hover:border-outline-variant"}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`relative flex h-10 w-full flex-col justify-evenly overflow-hidden rounded border shadow-inner ${theme.bgClass} ${theme.borderClass}`}
+                          >
+                            <span className="absolute inset-0 flex items-center justify-center opacity-50">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${theme.id === "high-contrast" ? "bg-white" : "bg-current"} ${theme.id === "maple" ? "text-black/30" : "text-white/30"}`}
+                              />
+                            </span>
+                            {[0, 1, 2, 3].map((string) => (
+                              <span
+                                key={string}
+                                className={`h-px w-full opacity-80 ${theme.stringClass}`}
+                              />
+                            ))}
+                          </span>
+                          <span
+                            className={`flex items-center justify-between gap-1 font-mono text-[11px] leading-tight ${selected ? "font-semibold text-primary" : "text-on-surface-variant"}`}
+                          >
+                            <span className="min-w-0">{theme.label}</span>
+                            {selected && (
+                              <Check
+                                size={12}
+                                strokeWidth={3}
+                                aria-hidden="true"
+                                className="shrink-0"
+                              />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingRow>
+                <SettingRow
+                  title="Color Vision Mode"
+                  description="Enhance visual accessibility using shapes and contrast."
+                  layout="stacked"
+                >
+                  <Segmented
+                    label="Color vision mode"
+                    value={settings.fretboardColorMode}
+                    options={COLOR_MODES}
+                    onChange={(fretboardColorMode) =>
+                      onUpdateSettings({ fretboardColorMode })
                     }
-                    className={`flex items-center justify-center gap-2 py-2 px-1 rounded font-mono text-[11px] border transition-all ${
-                      (settings.fretboardMarkerShape || "round") ===
-                      shapeOption.id
-                        ? "bg-primary text-on-primary border-primary font-bold shadow-sm"
-                        : "bg-surface-container border-outline-variant/30 text-on-surface-variant hover:text-on-surface hover:border-primary/50"
-                    }`}
-                  >
-                    <span
-                      className={`w-3 h-3 shrink-0 ${shapeOption.id === "square" ? "rounded-[3px]" : "rounded-full"} ${
-                        (settings.fretboardMarkerShape || "round") ===
-                        shapeOption.id
-                          ? "bg-on-primary"
-                          : "bg-on-surface-variant"
-                      }`}
-                    />
-                    {shapeOption.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-4 flex items-center justify-between gap-4">
-              <div>
-                <span className="font-mono text-xs font-semibold text-on-surface block">
-                  Color Every Guitar Note
-                </span>
-                <span className="text-[10px] text-on-surface-variant">
-                  Give each of the 12 pitches its own color on the fretboard
-                </span>
-              </div>
-              <ToggleSwitch
-                checked={settings.fretboardNotesColored}
-                label="Color every guitar note"
-                onChange={(checked) =>
-                  onUpdateSettings({ fretboardNotesColored: checked })
-                }
-              />
-            </div>
-
-            <div className="mt-4 flex flex-col gap-3">
-              <div className="flex items-center justify-between group">
-                <div>
-                  <span className="font-mono text-xs font-semibold text-on-surface block group-hover:text-primary transition-colors">
-                    Minimal Details
-                  </span>
-                  <span className="text-[10px] text-on-surface-variant">
-                    Hide fret inlays, clean background, thinner lines
-                  </span>
-                </div>
-                <ToggleSwitch
+                  />
+                </SettingRow>
+                <SettingRow
+                  title="Note Marker Shape"
+                  description="Shape is kept uniform across all sizes."
+                  layout="stacked"
+                >
+                  <Segmented
+                    label="Note marker shape"
+                    value={settings.fretboardMarkerShape || "round"}
+                    options={MARKER_SHAPES}
+                    onChange={(fretboardMarkerShape) =>
+                      onUpdateSettings({ fretboardMarkerShape })
+                    }
+                    className="grid-cols-2"
+                  />
+                </SettingRow>
+                <SwitchRow
+                  title="Color Every Guitar Note"
+                  description="Give each of the 12 pitches its own color on the fretboard."
+                  checked={settings.fretboardNotesColored}
+                  onChange={(checked) =>
+                    onUpdateSettings({ fretboardNotesColored: checked })
+                  }
+                />
+                <SwitchRow
+                  title="Minimal Details"
+                  description="Hide fret inlays, clean background, thinner lines."
                   checked={settings.fretboardMinimalDetails}
-                  label="Minimal Details"
                   onChange={(checked) =>
                     onUpdateSettings({ fretboardMinimalDetails: checked })
                   }
                 />
-              </div>
+              </SettingsCard>
             </div>
-          </div>
-          {/* Backup and Import */}
-          <div className={activeTab === "data" ? "space-y-3" : "hidden"}>
-            <span className="font-mono text-xs font-semibold text-on-surface-variant uppercase tracking-wider block">
-              Backup & Restore
-            </span>
 
-            <section className="flex flex-col gap-3  border-outline-variant/20 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-mono text-xs font-semibold text-on-surface">
-                  Export Full Backup
-                </h3>
-                <p className="mt-1 text-[11px] text-on-surface-variant">
-                  Downloads a JSON file containing every saved data category.
-                </p>
-              </div>
-              <button
-                onClick={onExportData}
-                className="flex shrink-0 items-center justify-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-3.5 py-2 font-mono text-xs text-on-surface transition-colors hover:bg-surface-container-high"
+            {/* Data */}
+            <div
+              role="tabpanel"
+              id="settings-panel-data"
+              aria-labelledby="settings-tab-data"
+              hidden={activeTab !== "data"}
+              className="settings-panel-enter space-y-4"
+            >
+              <SettingsCard
+                id="settings-backup-heading"
+                title="Backup & Restore"
+                icon={DatabaseBackup}
               >
-                <Download size={14} />
-                Export Backup
-              </button>
-            </section>
-
-            <section className="flex flex-col gap-3 border-t border-outline-variant/20 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-mono text-xs font-semibold text-on-surface">
-                  Import Full Backup
-                </h3>
-                <p className="mt-1 text-[11px] text-on-surface-variant">
-                  Replaces all current app data with the chosen backup.
-                </p>
-              </div>
-              <button
-                onClick={() => chooseImportFile("full")}
-                className="flex shrink-0 items-center justify-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-3.5 py-2 font-mono text-xs text-on-surface transition-colors hover:bg-surface-container-high"
-              >
-                <Upload size={14} />
-                Import Backup
-              </button>
-            </section>
-
-            <section className="flex flex-col gap-3 border-t border-outline-variant/20 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-mono text-xs font-semibold text-on-surface">
-                  Import Selected Parts
-                </h3>
-                <p className="mt-1 text-[11px] text-on-surface-variant">
-                  Choose categories to replace while keeping other data intact.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setShowSelectiveImport((visible) => !visible);
-                  setImportError("");
-                }}
-                aria-expanded={showSelectiveImport}
-                className="flex shrink-0 items-center justify-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-3.5 py-2 font-mono text-xs text-on-surface transition-colors hover:bg-surface-container-high"
-              >
-                <FileUp size={14} />
-                {showSelectiveImport ? "Hide Categories" : "Choose Categories"}
-              </button>
-            </section>
-
-            <input
-              ref={importFileRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={handleImportFile}
-              aria-label="Choose a Mousi9ti backup file"
-            />
-
-            {showSelectiveImport && (
-              <div className="space-y-3 rounded-lg border border-outline-variant/30 bg-surface-container/50 p-3 sm:p-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <h3 className="font-mono text-xs font-semibold text-on-surface">
-                      Choose data to import
-                    </h3>
-                    <p className="mt-1 text-[11px] text-on-surface-variant">
-                      Selected categories replace their current data. Everything
-                      else stays unchanged.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3 font-mono text-[10px]">
-                    <span className="text-on-surface-variant">
-                      {selectedImportCategories.length} of{" "}
-                      {BACKUP_CATEGORIES.length} selected
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedImportCategories([...BACKUP_CATEGORIES])
-                      }
-                      className="text-primary transition-colors hover:text-on-surface"
-                    >
-                      Select all
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedImportCategories([])}
-                      className="text-on-surface-variant transition-colors hover:text-on-surface"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {BACKUP_CATEGORIES.map((category) => (
-                    <label
-                      key={category}
-                      className={`flex cursor-pointer items-start gap-3 rounded border p-3 transition-colors ${
-                        selectedImportCategories.includes(category)
-                          ? "border-primary/50 bg-primary/10"
-                          : "border-outline-variant/30 bg-surface hover:border-outline-variant/60"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedImportCategories.includes(category)}
-                        aria-describedby={`backup-category-${category}`}
-                        onChange={(event) =>
-                          setSelectedImportCategories((selected) =>
-                            event.target.checked
-                              ? [...selected, category]
-                              : selected.filter((item) => item !== category),
-                          )
-                        }
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                      />
-                      <span className="min-w-0">
-                        <span className="block font-mono text-xs font-semibold text-on-surface">
-                          {BACKUP_CATEGORY_LABELS[category]}
-                        </span>
-                        <span
-                          id={`backup-category-${category}`}
-                          className="mt-1 block text-[10px] leading-relaxed text-on-surface-variant"
-                        >
-                          {BACKUP_CATEGORY_DESCRIPTIONS[category]}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-                <div className="flex flex-col gap-2 border-t border-outline-variant/20 pt-3 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="text-[10px] text-on-surface-variant">
-                    You will review the replacement scope before import.
-                  </span>
+                <SettingRow
+                  title="Export Full Backup"
+                  description="Downloads a JSON file containing every saved data category."
+                >
                   <button
                     type="button"
-                    onClick={() => chooseImportFile("selected")}
-                    disabled={selectedImportCategories.length === 0}
-                    className="flex items-center justify-center gap-1.5 rounded border border-primary/40 bg-primary/10 px-3.5 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={onExportData}
+                    className={`${SECONDARY_BUTTON} w-full sm:w-auto`}
                   >
-                    <FileUp size={14} />
-                    Choose Backup File
+                    <Download size={14} aria-hidden="true" />
+                    Export Backup
                   </button>
-                </div>
+                </SettingRow>
+                <SettingRow
+                  title="Import Full Backup"
+                  description="Replaces all current app data with the chosen backup."
+                >
+                  <button
+                    type="button"
+                    onClick={() => chooseImportFile("full")}
+                    className={`${SECONDARY_BUTTON} w-full sm:w-auto`}
+                  >
+                    <Upload size={14} aria-hidden="true" />
+                    Import Backup
+                  </button>
+                </SettingRow>
+                <SettingRow
+                  title="Import Selected Parts"
+                  description="Choose categories to replace while keeping other data intact."
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSelectiveImport((visible) => !visible);
+                      setImportError("");
+                    }}
+                    aria-expanded={showSelectiveImport}
+                    className={`${SECONDARY_BUTTON} w-full sm:w-auto`}
+                  >
+                    <FileUp size={14} aria-hidden="true" />
+                    {showSelectiveImport
+                      ? "Hide Categories"
+                      : "Choose Categories"}
+                  </button>
+                </SettingRow>
+                {showSelectiveImport && (
+                  <div className="space-y-3 bg-surface-container-low/60 px-4 py-4">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <h4 className="font-mono text-xs font-semibold text-on-surface">
+                          Choose data to import
+                        </h4>
+                        <p className="mt-1 text-xs leading-relaxed text-on-surface-variant">
+                          Selected categories replace their current data.
+                          Everything else stays unchanged.
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3 font-mono text-[11px]">
+                        <span className="tabular-nums text-on-surface-variant">
+                          {selectedImportCategories.length} of{" "}
+                          {BACKUP_CATEGORIES.length} selected
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedImportCategories([...BACKUP_CATEGORIES])
+                          }
+                          className={`rounded font-semibold text-primary transition-colors hover:text-on-surface ${FOCUS_RING}`}
+                        >
+                          Select all
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedImportCategories([])}
+                          className={`rounded text-on-surface-variant transition-colors hover:text-on-surface ${FOCUS_RING}`}
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {BACKUP_CATEGORIES.map((category) => {
+                        const checked =
+                          selectedImportCategories.includes(category);
+                        return (
+                          <label
+                            key={category}
+                            className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${checked ? "border-primary/50 bg-primary/10" : "border-outline-variant/30 bg-surface-container hover:border-outline-variant/60"}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              aria-describedby={`backup-category-${category}`}
+                              onChange={(event) =>
+                                setSelectedImportCategories((selected) =>
+                                  event.target.checked
+                                    ? [...selected, category]
+                                    : selected.filter(
+                                        (item) => item !== category,
+                                      ),
+                                )
+                              }
+                              className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary"
+                            />
+                            <span className="min-w-0">
+                              <span className="block font-mono text-xs font-semibold text-on-surface">
+                                {BACKUP_CATEGORY_LABELS[category]}
+                              </span>
+                              <span
+                                id={`backup-category-${category}`}
+                                className="mt-1 block text-[11px] leading-relaxed text-on-surface-variant"
+                              >
+                                {BACKUP_CATEGORY_DESCRIPTIONS[category]}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <div className="flex flex-col gap-3 border-t border-outline-variant/20 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="text-[11px] text-on-surface-variant">
+                        You will review the replacement scope before import.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => chooseImportFile("selected")}
+                        disabled={selectedImportCategories.length === 0}
+                        className={`${BUTTON} w-full border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 sm:w-auto`}
+                      >
+                        <FileUp size={14} aria-hidden="true" />
+                        Choose Backup File
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {importError && (
+                  <p
+                    role="alert"
+                    className="flex items-start gap-2 px-4 py-3 text-xs text-error"
+                  >
+                    <TriangleAlert
+                      size={14}
+                      aria-hidden="true"
+                      className="mt-px shrink-0"
+                    />
+                    {importError}
+                  </p>
+                )}
+              </SettingsCard>
+
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={handleImportFile}
+                aria-label="Choose a Mousi9ti backup file"
+              />
+
+              <SettingsCard
+                id="settings-danger-zone-heading"
+                title="Danger Zone"
+                icon={TriangleAlert}
+                tone="danger"
+              >
+                <SettingRow
+                  title="Delete Stats Data"
+                  titleId="delete-stats-heading"
+                  description="Removes session and activity history, streaks, and saved task time totals. Tasks and saved chords stay. An active session continues and can create new stats."
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Delete saved statistics permanently? This removes session history, streak history, task and practice activity logs, and saved task time records. Your tasks, settings, and saved chords stay. Any active session continues and may create new statistics. EVERYTHING IS PERMANENT for the data being deleted. Continue?",
+                        )
+                      ) {
+                        onClearStatsData();
+                      }
+                    }}
+                    className={`${DANGER_BUTTON} w-full sm:w-auto`}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    Delete Stats
+                  </button>
+                </SettingRow>
+                <SettingRow
+                  title="Delete Saved Chords"
+                  titleId="delete-saved-chords-heading"
+                  description="Removes custom guitar and piano chords, saved chord selections, and saved builder progressions. Tasks and stats stay."
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Delete all saved chord data permanently? This removes custom guitar and piano chords, saved chord selections, and saved builder progressions. Your tasks, statistics, and settings stay. EVERYTHING IS PERMANENT and cannot be recovered. Continue?",
+                        )
+                      ) {
+                        onClearSavedChords();
+                      }
+                    }}
+                    className={`${DANGER_BUTTON} w-full sm:w-auto`}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    Delete Saved Chords
+                  </button>
+                </SettingRow>
+                <SettingRow
+                  title="Delete All Data"
+                  titleId="delete-all-data-heading"
+                  description="Permanently removes tasks, settings, statistics, and all saved chord data from this browser."
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Delete ALL Mousi9ti data from this browser? This permanently removes all app data, including practice tasks, settings, preferences, statistics, custom chords, saved chord selections, and saved progressions. EVERYTHING IS PERMANENT and cannot be recovered. Continue?",
+                        )
+                      ) {
+                        onClearData();
+                      }
+                    }}
+                    className={`${DANGER_BUTTON} w-full sm:w-auto`}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    Delete All Data
+                  </button>
+                </SettingRow>
+              </SettingsCard>
+            </div>
+
+            {/* Account */}
+            {accountUiEnabled && (
+              <div
+                role="tabpanel"
+                id="settings-panel-account"
+                aria-labelledby="settings-tab-account"
+                hidden={activeTab !== "account"}
+                className="settings-panel-enter"
+              >
+                {activeTab === "account" && (
+                  <div className="rounded-xl border border-outline-variant/30 bg-surface-container p-4 shadow-sm sm:p-5">
+                    <AccountPanel onOpenAuthPage={onOpenAuthPage} />
+                  </div>
+                )}
               </div>
             )}
 
-            {importError && (
-              <p role="alert" className="text-xs text-error">
-                {importError}
-              </p>
-            )}
+            <footer className="mt-8 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-[10px] uppercase tracking-[0.18em] text-on-surface-variant/70 md:hidden">
+              <span>Mousi9ti · v{APP_VERSION}</span>
+              <span aria-hidden="true">·</span>
+              <a
+                href="https://github.com/YassineKh2/Mousi9ti"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex items-center gap-1.5 rounded text-on-surface-variant transition-colors hover:text-primary ${FOCUS_RING}`}
+              >
+                <Github size={12} aria-hidden="true" />
+                GitHub
+              </a>
+            </footer>
           </div>
-
-          <section
-            aria-labelledby="delete-stats-heading"
-            className={
-              activeTab === "data"
-                ? "flex flex-col gap-3 border-t border-outline-variant/20 pt-4 sm:flex-row sm:items-center sm:justify-between"
-                : "hidden"
-            }
-          >
-            <div>
-              <h3
-                id="delete-stats-heading"
-                className="font-mono text-xs font-semibold text-on-surface"
-              >
-                Delete Stats Data
-              </h3>
-              <p className="mt-1 text-[11px] text-on-surface-variant">
-                Removes session and activity history, streaks, and saved task
-                time totals. Tasks and saved chords stay. An active session
-                continues and can create new stats.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Delete saved statistics permanently? This removes session history, streak history, task and practice activity logs, and saved task time records. Your tasks, settings, and saved chords stay. Any active session continues and may create new statistics. EVERYTHING IS PERMANENT for the data being deleted. Continue?",
-                  )
-                ) {
-                  onClearStatsData();
-                }
-              }}
-              className="flex shrink-0 items-center justify-center gap-1.5 rounded border border-error/40 bg-error/10 px-3.5 py-2 font-mono text-xs text-error transition-colors hover:bg-error/20"
-            >
-              <Trash2 size={14} />
-              Delete Stats
-            </button>
-          </section>
-
-          <section
-            aria-labelledby="delete-saved-chords-heading"
-            className={
-              activeTab === "data"
-                ? "flex flex-col gap-3 border-t border-outline-variant/20 pt-4 sm:flex-row sm:items-center sm:justify-between"
-                : "hidden"
-            }
-          >
-            <div>
-              <h3
-                id="delete-saved-chords-heading"
-                className="font-mono text-xs font-semibold text-on-surface"
-              >
-                Delete Saved Chords
-              </h3>
-              <p className="mt-1 text-[11px] text-on-surface-variant">
-                Removes custom guitar and piano chords, saved chord selections,
-                and saved builder progressions. Tasks and stats stay.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Delete all saved chord data permanently? This removes custom guitar and piano chords, saved chord selections, and saved builder progressions. Your tasks, statistics, and settings stay. EVERYTHING IS PERMANENT and cannot be recovered. Continue?",
-                  )
-                ) {
-                  onClearSavedChords();
-                }
-              }}
-              className="flex shrink-0 items-center justify-center gap-1.5 rounded border border-error/40 bg-error/10 px-3.5 py-2 font-mono text-xs text-error transition-colors hover:bg-error/20"
-            >
-              <Trash2 size={14} />
-              Delete Saved Chords
-            </button>
-          </section>
-
-          <section
-            aria-labelledby="delete-all-data-heading"
-            className={
-              activeTab === "data"
-                ? "flex flex-col gap-3 border-t border-outline-variant/20 pt-4 sm:flex-row sm:items-center sm:justify-between"
-                : "hidden"
-            }
-          >
-            <div>
-              <h3
-                id="delete-all-data-heading"
-                className="font-mono text-xs font-semibold text-on-surface"
-              >
-                Delete All Data
-              </h3>
-              <p className="mt-1 text-[11px] text-on-surface-variant">
-                Permanently removes tasks, settings, statistics, and all saved
-                chord data from this browser.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Delete ALL Mousi9ti data from this browser? This permanently removes all app data, including practice tasks, settings, preferences, statistics, custom chords, saved chord selections, and saved progressions. EVERYTHING IS PERMANENT and cannot be recovered. Continue?",
-                  )
-                ) {
-                  onClearData();
-                }
-              }}
-              className="flex shrink-0 items-center justify-center gap-1.5 rounded border border-error/40 bg-error/10 px-3.5 py-2 font-mono text-xs text-error transition-colors hover:bg-error/20"
-            >
-              <Trash2 size={14} />
-              Delete All Data
-            </button>
-          </section>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-outline-variant/30 px-5 py-3 sm:px-6">
-          <span className="font-mono text-[10px] tracking-widest text-on-surface-variant/50 uppercase">
-            Mousi9ti
-          </span>
-          <a
-            href="https://github.com/YassineKh2/Mousi9ti"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 font-mono text-[10px] text-on-surface-variant transition-colors hover:text-primary"
-          >
-            <Github size={13} />
-            GitHub Repository
-          </a>
-          <span className="font-mono text-[10px] tracking-widest text-on-surface-variant/50">
-            v{APP_VERSION}
-          </span>
-        </div>
-      </div>
+      </section>
     </div>
   );
 };

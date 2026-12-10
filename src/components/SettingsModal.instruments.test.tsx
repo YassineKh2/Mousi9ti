@@ -82,7 +82,7 @@ it("defaults missing available instruments to Guitar and Piano, with Bass unchec
 
 it("keeps the unfinished Account tab hidden when the feature flag is unset", () => {
   const html = render();
-  assert.doesNotMatch(html, /settings-tab-account|Continue with Google|Optional account/);
+  assert.doesNotMatch(html, /settings-tab-account|Log in with Google|Optional account/);
   assert.match(html, /settings-tab-general/);
   assert.match(html, /settings-tab-data/);
 });
