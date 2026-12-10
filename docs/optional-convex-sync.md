@@ -32,6 +32,8 @@ The queue is bounded at 2 MiB. Quota or storage failures dispatch a visible erro
 
 Convex `syncRecords` are owned by the authenticated user and indexed by owner/key and owner/server sequence. Sync requests include an `expectedOwnerId` only as a stale-request consistency guard; each backend function independently derives the owner from the live auth identity and rejects a mismatch. The client value is never used to select database rows or grant access. Mutations also check the live auth session, deduplicate operation IDs, increment a per-account server sequence, and compare the client's base revision.
 
+Authenticated account and sync reads are limited to 90 requests per account per minute; sync writes are limited to 40 per account per minute. Limits are enforced transactionally in Convex; sync limiter state is capped at one read and one write row per account. Exceeding a limit returns a retry message; queued local edits remain saved and the sync worker retries automatically. Convex Auth also allows at most 10 failed sign-in or code-verification attempts per identifier per hour. Password reset email sends are limited to 3 per password account per hour.
+
 On stale revision the selected policy is **last accepted server write wins**. Client timestamps are not used to order content. The displaced remote snapshot is archived in `syncConflicts`, and the account panel can review the latest 100 local and remote versions and explicitly restore one. Restoring archives the currently active version first.
 
 Deletes are represented by retained tombstones. The prior value is archived before deletion. A stale offline write cannot resurrect a tombstone: it is acknowledged as a conflict and its payload is archived, while the tombstone remains active. An explicit restore is required to revive that content. Tombstone and conflict retention is currently indefinite; no compaction is implemented, so long-offline devices cannot resurrect deleted records through ordinary sync. Storage growth and eventual retention/compaction policy need a later review.
@@ -55,6 +57,8 @@ A migration backup remains in browser storage after completion and can be downlo
 ## Status and Limitations
 
 The UI reports local-only, paused, offline-pending, syncing, synced, conflict, error, and unsupported states. Pending operations remain until a server receipt acknowledges them. A completed sync time is shown when the same account reconnects; sync still requires an explicit Resume action. Sign-out preserves the active account cache and outbox locally. Account switching requires a verified owner and does not display the previous account cache to the newly signed-in account.
+
+A sync failure does not disable local practice features or local writes. Pending changes remain in the account-local queue, and a dismissible app-wide notice says sync failed while automatic retry continues.
 
 Known limitations:
 

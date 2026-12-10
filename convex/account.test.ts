@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import { normalizePasswordEmail, validatePasswordRequirements } from "./auth";
 
@@ -134,11 +134,33 @@ describe("account authentication boundary", () => {
       "authSessions",
       "authVerificationCodes",
       "authVerifiers",
+      "passwordResetRateLimits",
       "syncConflicts",
       "syncOperationReceipts",
+      "syncRateLimits",
       "syncRecords",
       "syncWorkspaces",
       "users",
     ]);
+  });
+
+  it("limits password reset emails to three per account each hour", async () => {
+    const backend = convexTest(schema, modules);
+    const identifier = "reset@example.com";
+    await backend.run(async (ctx) => {
+      const userId = await ctx.db.insert("users", { email: identifier });
+      await ctx.db.insert("authAccounts", {
+        userId,
+        provider: "password",
+        providerAccountId: identifier,
+      });
+    });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await backend.mutation(internal.auth.consumePasswordResetRateLimit, { identifier });
+    }
+    await expect(
+      backend.mutation(internal.auth.consumePasswordResetRateLimit, { identifier }),
+    ).rejects.toThrow("PASSWORD_RESET_RATE_LIMIT");
   });
 });

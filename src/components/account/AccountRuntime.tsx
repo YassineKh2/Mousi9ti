@@ -6,6 +6,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import type { AccountState, SyncConflictSummary, SyncPreview } from "../../contexts/AccountContext";
 import { appStorage } from "../../lib/localFirstStorage";
 import { SyncEngine, type RemoteSyncRecord, type SyncStatus } from "../../lib/syncEngine";
+import { getRateLimitMessage } from "../../lib/accountErrors";
 
 function summarizeSnapshot(snapshot: Record<string, string>) {
   const collections = Object.entries(snapshot).map(([key, value]) => {
@@ -81,10 +82,12 @@ function AccountBridge({
         baseRevision: operation.baseRevision,
       }),
     },
-    onStatus: (syncStatus: SyncStatus, pendingCount: number) => {
+    onStatus: (syncStatus: SyncStatus, pendingCount: number, syncError?: string) => {
       publish({
         ...accountStateRef.current,
         syncStatus,
+        syncError: syncError ??
+          (syncStatus === "syncing" ? accountStateRef.current.syncError : undefined),
         pendingCount,
         lastSyncedAt: syncStatus === "synced"
           ? appStorage.getLastSyncedAt()
@@ -224,14 +227,14 @@ function AccountBridge({
         }
         await actions.signIn("password", params);
         return true;
-      } catch {
-        setMessage(flow === "signUp"
+      } catch (error) {
+        setMessage(getRateLimitMessage(error) ?? (flow === "signUp"
           ? "Could not create the account. Check the email and password requirements, then try again."
           : flow === "reset"
             ? "If a password account exists for that email, a reset code will be sent. Check the email or try again later."
             : flow === "reset-verification"
               ? "Could not reset the password. Check the code and new password, then try again."
-              : "Could not sign in. Check your email and password, then try again.");
+              : "Could not sign in. Check your email and password, then try again."));
         return false;
       } finally {
         setBusy(false);
@@ -508,13 +511,13 @@ function AccountBridge({
             });
           }
         })
-        .catch(() => {
+        .catch((error) => {
           window.clearTimeout(verificationTimer);
           if (active && generation.current === currentGeneration) {
             publish({
               ...state,
               status: "unavailable",
-              message:
+              message: getRateLimitMessage(error) ??
                 "Your account could not be verified. Sign out and try again; local practice is still available.",
             });
           }

@@ -3,6 +3,7 @@ import {
   PendingStorageOperation,
   SyncableStorageKey,
 } from "./localFirstStorage";
+import { getRateLimitMessage } from "./accountErrors";
 
 const REQUEST_TIMEOUT_MS = 20_000;
 
@@ -68,13 +69,17 @@ export class SyncEngine {
   private readonly ownerId: string;
   private readonly lockManager?: LockManagerLike;
   private status: SyncStatus = "paused";
-  private onStatus: (status: SyncStatus, pendingCount: number) => void;
+  private onStatus: (
+    status: SyncStatus,
+    pendingCount: number,
+    errorMessage?: string,
+  ) => void;
 
   constructor(options: {
     ownerId: string;
     transport: SyncTransport;
     lockManager?: LockManagerLike;
-    onStatus?: (status: SyncStatus, pendingCount: number) => void;
+    onStatus?: (status: SyncStatus, pendingCount: number, errorMessage?: string) => void;
   }) {
     this.ownerId = options.ownerId;
     this.transport = options.transport;
@@ -125,8 +130,8 @@ export class SyncEngine {
           await this.runLockedSync();
         },
       );
-    } catch {
-      this.publish("error");
+    } catch (error) {
+      this.publish("error", error);
     }
   }
 
@@ -173,8 +178,8 @@ export class SyncEngine {
           hadConflict ? "conflict" : pending.length > 0 ? "error" : "synced",
         );
       }
-    } catch {
-      this.publish("error");
+    } catch (error) {
+      this.publish("error", error);
     }
   }
 
@@ -219,7 +224,7 @@ export class SyncEngine {
     window.removeEventListener("online", this.handleOnline);
   }
 
-  private publish(status: SyncStatus) {
+  private publish(status: SyncStatus, error?: unknown) {
     if (appStorage.activeOwnerId !== this.ownerId) return;
     if (!this.running && status !== "paused" && status !== "local-only") return;
     if (status === "synced") {
@@ -230,7 +235,13 @@ export class SyncEngine {
       }
     }
     this.status = status;
-    this.onStatus(status, appStorage.getPendingOperations().length);
+    this.onStatus(
+      status,
+      appStorage.getPendingOperations().length,
+      status === "error"
+        ? getRateLimitMessage(error) ?? "Sync could not complete. Local changes remain saved and will retry automatically."
+        : undefined,
+    );
   }
 
   private isCurrent() {

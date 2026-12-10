@@ -57,4 +57,15 @@ export default defineSchema({
 	})
 		.index("by_ownerId_and_recordId", ["ownerId", "recordId"])
 		.index("by_ownerId_and_archivedAt", ["ownerId", "archivedAt"]),
+	syncRateLimits: defineTable({
+		ownerId: v.id("users"),
+		kind: v.union(v.literal("read"), v.literal("write")),
+		windowStartedAt: v.number(),
+		count: v.number(),
+	}).index("by_ownerId_and_kind", ["ownerId", "kind"]),
+	passwordResetRateLimits: defineTable({
+		accountId: v.id("authAccounts"),
+		windowStartedAt: v.number(),
+		count: v.number(),
+	}).index("by_accountId", ["accountId"]),
 });

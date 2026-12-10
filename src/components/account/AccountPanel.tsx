@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useAccount } from "../../contexts/AccountContext";
 import { downloadAppBackup } from "../../lib/appBackup";
+import { getRateLimitMessage } from "../../lib/accountErrors";
 import type { AccountFlow } from "../../lib/pageRoutes";
 
 const collectionLabels: Record<string, string> = {
@@ -63,8 +64,8 @@ export function AccountPanel({
     setPreviewError(undefined);
     try {
       setPreview(await account.previewSync?.());
-    } catch {
-      setPreviewError("Could not check the account right now. Your device data is unchanged.");
+    } catch (error) {
+      setPreviewError(getRateLimitMessage(error) ?? "Could not check the account right now. Your device data is unchanged.");
     } finally {
       setPreviewLoading(false);
     }
@@ -78,7 +79,7 @@ export function AccountPanel({
       setConfirmMigration(false);
       setPreview(undefined);
     } catch (error) {
-      setPreviewError(error instanceof Error ? error.message : "Could not enable sync. Your local data is unchanged.");
+      setPreviewError(getRateLimitMessage(error) ?? (error instanceof Error ? error.message : "Could not enable sync. Your local data is unchanged."));
     } finally {
       setSyncBusy(false);
     }
@@ -245,7 +246,7 @@ export function AccountPanel({
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {accountHasPendingChanges ? (
-                      <button type="button" onClick={() => void account.resumeSavedWorkspace?.().catch(() => setPreviewError("Could not resume this account's saved changes."))} disabled={syncBusy}
+                      <button type="button" onClick={() => void account.resumeSavedWorkspace?.().catch((error: unknown) => setPreviewError(getRateLimitMessage(error) ?? "Could not resume this account's saved changes."))} disabled={syncBusy}
                         className="min-h-10 rounded border border-primary/50 px-3 py-2 text-xs text-primary hover:bg-primary/10 disabled:opacity-50">
                         Resume this account's saved data
                       </button>
@@ -333,7 +334,7 @@ export function AccountPanel({
               {account.loadConflicts && (
                 <div className="space-y-2">
                   {!conflicts && (
-                    <button type="button" onClick={() => void account.loadConflicts?.().then(setConflicts).catch(() => setPreviewError("Could not load archived versions."))}
+                    <button type="button" onClick={() => void account.loadConflicts?.().then(setConflicts).catch((error: unknown) => setPreviewError(getRateLimitMessage(error) ?? "Could not load archived versions."))}
                       className="min-h-9 rounded border border-outline-variant/50 px-3 py-2 text-xs text-on-surface hover:bg-surface-container">
                       Review archived versions
                     </button>
@@ -346,7 +347,7 @@ export function AccountPanel({
                         <div className="space-y-2">
                           <p className="text-xs text-on-surface-variant">This makes the archived version active on every synced device. The currently active version is archived first.</p>
                           <div className="flex gap-2">
-                            <button type="button" onClick={() => void account.restoreConflict?.(conflict).then(async () => { setSelectedConflict(undefined); setConflicts(await account.loadConflicts?.() ?? []); }).catch(() => setPreviewError("Could not restore this version."))} className="min-h-9 rounded border border-primary/50 px-3 py-2 text-xs text-primary hover:bg-primary/10">Restore version</button>
+                            <button type="button" onClick={() => void account.restoreConflict?.(conflict).then(async () => { setSelectedConflict(undefined); setConflicts(await account.loadConflicts?.() ?? []); }).catch((error: unknown) => setPreviewError(getRateLimitMessage(error) ?? "Could not restore this version."))} className="min-h-9 rounded border border-primary/50 px-3 py-2 text-xs text-primary hover:bg-primary/10">Restore version</button>
                             <button type="button" onClick={() => setSelectedConflict(undefined)} className="min-h-9 px-3 py-2 text-xs text-on-surface-variant underline">Cancel</button>
                           </div>
                         </div>

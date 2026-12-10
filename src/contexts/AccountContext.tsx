@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import { X } from "lucide-react";
 import { getAccountConfiguration } from "../lib/authConfig";
 import type { SyncStatus } from "../lib/syncEngine";
 
@@ -45,6 +46,7 @@ export interface AccountState {
   workspaceSelected?: boolean;
   syncEnabled?: boolean;
   syncStatus?: SyncStatus;
+  syncError?: string;
   pendingCount?: number;
   lastSyncedAt?: number | null;
   previewSync?: () => Promise<SyncPreview>;
@@ -104,10 +106,15 @@ export function OptionalAccounts({ children }: { children: React.ReactNode }) {
   const [connectionVersion, setConnectionVersion] = useState(0);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [storageError, setStorageError] = useState<string>();
+  const [dismissedSyncError, setDismissedSyncError] = useState<string>();
   const retry = () => {
     setAccount({ status: "initializing" });
     setConnectionVersion((version) => version + 1);
   };
+
+  useEffect(() => {
+    if (!account.syncError) setDismissedSyncError(undefined);
+  }, [account.syncError]);
 
   useEffect(() => {
     if (!configuration.enabled) return;
@@ -153,9 +160,22 @@ export function OptionalAccounts({ children }: { children: React.ReactNode }) {
     >
       <React.Fragment key={workspaceVersion}>{children}</React.Fragment>
       {storageError && (
-        <div role="alert" className="fixed inset-x-4 bottom-4 z-100 mx-auto flex max-w-xl items-start justify-between gap-4 rounded border border-error/40 bg-surface-container-high p-4 text-sm text-on-surface shadow-xl">
+        <div role="alert" className={`fixed inset-x-4 ${account.syncError && account.syncError !== dismissedSyncError ? "bottom-24" : "bottom-4"} z-100 mx-auto flex max-w-xl items-start justify-between gap-4 rounded border border-error/40 bg-surface-container-high p-4 text-sm text-on-surface shadow-xl`}>
           <span>{storageError}</span>
           <button type="button" className="shrink-0 underline" onClick={() => setStorageError(undefined)}>Dismiss</button>
+        </div>
+      )}
+      {account.syncError && account.syncError !== dismissedSyncError && (
+        <div role="alert" aria-live="assertive" className="fixed inset-x-4 bottom-4 z-100 mx-auto flex max-w-xl items-start justify-between gap-4 rounded border border-error/40 bg-surface-container-high p-4 text-sm text-on-surface shadow-xl">
+          <span>Sync failed. Your data remains available locally; sync will retry automatically.</span>
+          <button
+            type="button"
+            aria-label="Dismiss sync failure message"
+            className="shrink-0 rounded p-1 text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"
+            onClick={() => setDismissedSyncError(account.syncError)}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
         </div>
       )}
       {configuration.enabled && (

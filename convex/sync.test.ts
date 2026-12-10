@@ -203,4 +203,51 @@ describe("account-owned sync records", () => {
       records: [], nextSequence: 0, hasMore: false,
     });
   });
+
+  it("enforces separate per-account read and write request limits", async () => {
+    const data = await fixture();
+    const accountA = data.identity(data.userA, data.sessionA);
+    const windowStartedAt = Math.floor(Date.now() / 60_000) * 60_000;
+    await data.backend.run(async (ctx) => {
+      await ctx.db.insert("syncRateLimits", {
+        ownerId: data.userA,
+        kind: "read",
+        windowStartedAt,
+        count: 90,
+      });
+    });
+
+    await expect(
+      accountA.mutation(api.sync.page, { expectedOwnerId: data.userA, afterSequence: 0 }),
+    ).rejects.toThrow("SYNC_RATE_LIMIT");
+    await expect(
+      accountA.mutation(api.sync.applyOperation, {
+        expectedOwnerId: data.userA,
+        operationId: "write-allowed",
+        recordId: "mous9iti_tasks",
+        value: "[]",
+        baseRevision: 0,
+      }),
+    ).resolves.toMatchObject({ revision: 1 });
+
+    await data.backend.run(async (ctx) => {
+      const writeLimit = await ctx.db
+        .query("syncRateLimits")
+        .withIndex("by_ownerId_and_kind", (q) =>
+          q.eq("ownerId", data.userA).eq("kind", "write"),
+        )
+        .unique();
+      if (!writeLimit) throw new Error("Expected write rate-limit state");
+      await ctx.db.patch("syncRateLimits", writeLimit._id, { count: 40 });
+    });
+    await expect(
+      accountA.mutation(api.sync.applyOperation, {
+        expectedOwnerId: data.userA,
+        operationId: "write-blocked",
+        recordId: "mous9iti_tasks",
+        value: "updated",
+        baseRevision: 1,
+      }),
+    ).rejects.toThrow("SYNC_RATE_LIMIT");
+  });
 });

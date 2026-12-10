@@ -429,8 +429,7 @@ class AudioEngine {
         if (isUploadedFile || source.toLowerCase().endsWith(".sf2")) {
           const loadedInstrument = Soundfont2(this.ctx as any, {
             url: sourceUrl,
-            createSoundfont: (data: ArrayBuffer) =>
-              new SoundFont2(new Uint8Array(data)),
+            createSoundfont: (data: Uint8Array) => new SoundFont2(data),
             destination,
           });
           await loadedInstrument.ready;

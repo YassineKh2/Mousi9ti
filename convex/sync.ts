@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { mutation } from "./_generated/server";
+import { enforceSyncRateLimit } from "./lib/rateLimit";
 import { requireAccount } from "./lib/requireAccount";
 
 const syncRecordId = v.union(
@@ -37,6 +38,7 @@ export const status = mutation({
   handler: async (ctx, args) => {
     const { ownerId } = await requireAccount(ctx);
     if (ownerId !== args.expectedOwnerId) throw new ConvexError("Account changed; retry with the active account");
+    await enforceSyncRateLimit(ctx, ownerId, "read");
     const records = await ctx.db
       .query("syncRecords")
       .withIndex("by_ownerId_and_recordId", (q) => q.eq("ownerId", ownerId))
@@ -57,6 +59,7 @@ export const preview = mutation({
   handler: async (ctx, args) => {
     const { ownerId } = await requireAccount(ctx);
     if (ownerId !== args.expectedOwnerId) throw new ConvexError("Account changed; retry with the active account");
+    await enforceSyncRateLimit(ctx, ownerId, "read");
     const records = await ctx.db.query("syncRecords")
       .withIndex("by_ownerId_and_recordId", (q) => q.eq("ownerId", ownerId))
       .take(101);
@@ -78,6 +81,7 @@ export const page = mutation({
   handler: async (ctx, args) => {
     const { ownerId } = await requireAccount(ctx);
     if (ownerId !== args.expectedOwnerId) throw new ConvexError("Account changed; retry with the active account");
+    await enforceSyncRateLimit(ctx, ownerId, "read");
     const query = ctx.db.query("syncRecords")
       .withIndex("by_ownerId_and_sequence", (q) => q.eq("ownerId", ownerId).gt("sequence", args.afterSequence))
       .order("asc");
@@ -102,6 +106,7 @@ export const conflicts = mutation({
   handler: async (ctx, args) => {
     const { ownerId } = await requireAccount(ctx);
     if (ownerId !== args.expectedOwnerId) throw new ConvexError("Account changed; retry with the active account");
+    await enforceSyncRateLimit(ctx, ownerId, "read");
     const records = args.recordId
       ? await ctx.db.query("syncConflicts")
         .withIndex("by_ownerId_and_recordId", (q) => q.eq("ownerId", ownerId).eq("recordId", args.recordId!))
@@ -130,6 +135,7 @@ export const applyOperation = mutation({
   handler: async (ctx, args) => {
     const { ownerId } = await requireAccount(ctx);
     if (ownerId !== args.expectedOwnerId) throw new ConvexError("Account changed; retry with the active account");
+    await enforceSyncRateLimit(ctx, ownerId, "write");
     if (args.operationId.length < 1 || args.operationId.length > 128) {
       throw new ConvexError("Invalid operation ID");
     }
@@ -218,6 +224,7 @@ export const restoreConflict = mutation({
   handler: async (ctx, args) => {
     const { ownerId } = await requireAccount(ctx);
     if (ownerId !== args.expectedOwnerId) throw new ConvexError("Account changed; retry with the active account");
+    await enforceSyncRateLimit(ctx, ownerId, "write");
     const receipt = await ctx.db.query("syncOperationReceipts")
       .withIndex("by_ownerId_and_operationId", (q) => q.eq("ownerId", ownerId).eq("operationId", args.operationId))
       .unique();
