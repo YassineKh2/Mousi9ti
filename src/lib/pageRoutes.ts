@@ -69,7 +69,7 @@ export const PAGE_ROUTES: PageRoute[] = [
     tab: "updates",
     title: "Patch Notes and New Features | Mousi9ti",
     description:
-      "Browse Mousi9ti releases from 1.0.0 to 1.3.0, including shareable music pages, a refined light mode, and bass support.",
+      "See what’s new in Mousi9ti, including optional practice sync, metronome improvements, and past updates to your practice tools.",
     h1: "Patch notes",
     indexable: true,
   },

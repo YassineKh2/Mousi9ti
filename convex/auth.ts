@@ -105,8 +105,19 @@ const ResendEmailVerification = Email({
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   signIn: { maxFailedAttempsPerHour: 10 },
   callbacks: {
+    async beforeSessionCreation(ctx, { userId }) {
+      const db = (ctx as MutationCtx).db;
+      const job = await db.query("accountDeletionJobs")
+        .withIndex("by_userId", (q) => q.eq("userId", userId)).unique();
+      if (job) throw new ConvexError("Account deletion is in progress.");
+    },
     async createOrUpdateUser(ctx, { existingUserId, type, provider, profile }) {
       const db = (ctx as MutationCtx).db;
+      if (existingUserId) {
+        const job = await db.query("accountDeletionJobs")
+          .withIndex("by_userId", (q) => q.eq("userId", existingUserId)).unique();
+        if (job) throw new ConvexError("Account deletion is in progress.");
+      }
       const email = typeof profile.email === "string"
         ? normalizePasswordEmail(profile.email)
         : undefined;
@@ -125,6 +136,11 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         const others = matches.filter((user) => user._id !== existingUserId);
         if (others.length > 1) throw new ConvexError("Multiple verified accounts need manual review.");
         const target = others[0];
+        if (target) {
+          const job = await db.query("accountDeletionJobs")
+            .withIndex("by_userId", (q) => q.eq("userId", target._id)).unique();
+          if (job) throw new ConvexError("Account deletion is in progress.");
+        }
         if (target && !existingUserId && provider.id === "google") {
           userId = target._id;
         } else if (target && existingUserId && type === "verification") {

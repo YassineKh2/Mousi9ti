@@ -14,6 +14,7 @@ import { useAccount } from "../../contexts/AccountContext";
 import { downloadAppBackup } from "../../lib/appBackup";
 import { getRateLimitMessage } from "../../lib/accountErrors";
 import type { AccountFlow } from "../../lib/pageRoutes";
+import { AccountSecurity } from "./AccountSecurity";
 
 const collectionLabels: Record<string, string> = {
   Mousi9ti_settings_v1: "Settings",
@@ -168,6 +169,8 @@ export function AccountPanel({
           </button>
         )}
       </div>
+      {account.status === "authenticated" && account.identity &&
+        (account.requestPasswordChange || account.requestDeletionCode) && <AccountSecurity account={account} />}
       {((account.status === "authenticated" && account.identity) ||
         (account.status === "unavailable" && account.workspaceSelected)) && (
         <section aria-labelledby="sync-heading" className="space-y-3 border-t border-outline-variant/20 pt-4">

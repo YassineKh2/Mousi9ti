@@ -381,6 +381,53 @@ function AccountBridge({
               ...state,
               status: "authenticated",
               identity,
+              requestPasswordChange: identity.hasPassword && identity.email ? async () => {
+                const current = await client.mutation(api.account.current, {});
+                if (current.ownerId !== identity.ownerId) throw new Error("Account changed. Try again.");
+                await client.action(api.auth.signIn, {
+                  provider: "password", params: { flow: "reset", email: identity.email! },
+                });
+              } : undefined,
+              changePassword: identity.hasPassword && identity.email ? async (code, password) => {
+                const current = await client.mutation(api.account.current, {});
+                if (current.ownerId !== identity.ownerId) throw new Error("Account changed. Try again.");
+                const result = await actions.signIn("password", {
+                  flow: "reset-verification", email: identity.email!, code, newPassword: password,
+                });
+                if (!result.signingIn) throw new Error("Password change was not completed.");
+              } : undefined,
+              requestDeletionCode: async () => {
+                const current = await client.mutation(api.account.current, {});
+                if (current.ownerId !== identity.ownerId) throw new Error("Account changed. Try again.");
+                await client.action(api.account.requestDeletionCode, {});
+              },
+              deleteAccount: async (code) => {
+                const current = await client.mutation(api.account.current, {});
+                if (current.ownerId !== identity.ownerId) throw new Error("Account changed. Try again.");
+                let accepted: boolean;
+                try {
+                  accepted = await client.action(api.account.confirmDeletion, { code });
+                } catch {
+                  throw new Error("Could not confirm whether deletion started. Check account access before retrying.");
+                }
+                if (!accepted) throw new Error("The deletion code is invalid, expired, or has too many attempts.");
+                ++generation.current;
+                syncEngineRef.current?.stop();
+                syncEngineRef.current = null;
+                syncOwnerRef.current = null;
+                try {
+                  appStorage.deactivateSyncKeepWorkspace();
+                } catch {
+                  await actions.signOut();
+                  throw new Error("Account deletion started, but local sync settings could not be updated. Local data remains on this device.");
+                }
+                try {
+                  await actions.signOut();
+                } catch {
+                  throw new Error("Account deletion started, but local sign-out could not complete. Reload to reconnect.");
+                }
+                setMessage("Account deletion has started. Local data remains on this device.");
+              },
               workspaceSelected,
               syncEnabled,
               syncStatus: syncEnabled ? syncEngineRef.current?.currentStatus ?? "syncing" : "local-only",

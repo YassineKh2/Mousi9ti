@@ -24,6 +24,37 @@ const categoryMarks = {
   fixed: Wrench,
 };
 
+const PracticeSyncArt = () => (
+  <figure aria-hidden="true" className="patch-notes-sync-art">
+    <svg viewBox="0 0 576 160" width="576" height="160" fill="none">
+      <path
+        className="patch-notes-sync-art__staff"
+        d="M0 48h576M0 64h576M0 80h576M0 96h576M0 112h576"
+      />
+      <path
+        className="patch-notes-sync-art__signal"
+        d="M210 80h24l10-16 12 32 14-48 18 64 18-64 14 48 12-32 10 16h24"
+      />
+      {[148, 428].map((center) => (
+        <g key={center} transform={`translate(${center} 80)`}>
+          <circle className="patch-notes-sync-art__disc" r="62" />
+          <g className="patch-notes-sync-art__grooves">
+            {[54, 46, 38, 30].map((radius) => (
+              <circle key={radius} r={radius} />
+            ))}
+            <path d="M-51-17a54 54 0 0 1 34-34M51 17a54 54 0 0 1-34 34" />
+          </g>
+          <circle className="patch-notes-sync-art__label" r="21" />
+          <path
+            className="patch-notes-sync-art__note"
+            d="M-5 5v-12l13-3V2M-5-3l13-3M-5 5c0 2-2 4-5 4s-3-4 0-5c2-1 5-1 5 1ZM8 2c0 2-2 4-5 4S0 2 3 1c2-1 5-1 5 1Z"
+          />
+        </g>
+      ))}
+    </svg>
+  </figure>
+);
+
 export const PatchNotesPage = () => {
   const [filter, setFilter] = useState<ChangeFilter>("all");
   const visibleReleases = RELEASES.map((release) => ({
@@ -141,6 +172,7 @@ export const PatchNotesPage = () => {
                         >
                           <ArrowUpRight aria-hidden="true" size={17} />
                         </a>
+                        {change.id === "account-sync" && <PracticeSyncArt />}
                       </li>
                     );
                   })}

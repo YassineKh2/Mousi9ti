@@ -33,7 +33,7 @@ export interface SyncConflictSummary {
 export interface AccountState {
   status: AccountStatus;
   message?: string;
-  identity?: { ownerId: string; email: string | null; name: string | null };
+  identity?: { ownerId: string; email: string | null; name: string | null; hasPassword: boolean };
   signIn?: () => Promise<void>;
   passwordSignIn?: (
     flow: "signIn" | "signUp" | "reset" | "reset-verification" | "email-verification",
@@ -42,6 +42,10 @@ export interface AccountState {
     code?: string,
   ) => Promise<"complete" | "verification" | "error">;
   signOut?: () => Promise<void>;
+  requestPasswordChange?: () => Promise<void>;
+  changePassword?: (code: string, password: string) => Promise<void>;
+  requestDeletionCode?: () => Promise<void>;
+  deleteAccount?: (code: string) => Promise<void>;
   retry?: () => void;
   workspaceSelected?: boolean;
   syncEnabled?: boolean;

@@ -16,6 +16,61 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: "2.0.0",
+    changes: [
+      {
+        id: "account-sync",
+        category: "new",
+        title: "Keep your practice in sync",
+        description:
+          "Opt in under Studio Settings > Account to sync sessions, tasks, saved chords, progressions, and preferences across devices. Offline edits wait to sync, and device data stays separate unless you choose to upload it.",
+        href: "/",
+        featured: true,
+      },
+      {
+        id: "account-sign-in",
+        category: "new",
+        title: "Create an account with Google or email",
+        description:
+          "Where accounts are enabled, create an account or sign in with Google or an email and password. Email codes verify access, and sign-ins with the same verified email share an account.",
+        href: "/sign-in/",
+        featured: true,
+      },
+      {
+        id: "sync-controls",
+        category: "new",
+        title: "Preview, pause, and recover synced data",
+        description:
+          "Preview the data before you enable sync, pause or resume it in Settings, and restore an earlier version if edits from different devices conflict.",
+        href: "/",
+      },
+      {
+        id: "metronome-click-controls",
+        category: "improved",
+        title: "A louder click and an optional first-beat accent",
+        description:
+          "The metronome is easier to hear while playing. Turn off the first-beat accent when you want every beat to sound the same.",
+        href: "/metronome/",
+      },
+      {
+        id: "studio-settings-layout",
+        category: "improved",
+        title: "More room in Studio Settings",
+        description:
+          "Settings makes better use of the screen with a near-full-height layout on phones and more space for controls on larger screens.",
+        href: "/",
+      },
+      {
+        id: "soundfont-file-data",
+        category: "fixed",
+        title: "Custom SoundFont file handling",
+        description:
+          "The progression builder now passes SoundFont file data directly to the audio decoder in the expected format.",
+        href: "/chord-progression-builder/",
+      },
+    ],
+  },
+  {
     version: "1.3.1",
     changes: [
       {

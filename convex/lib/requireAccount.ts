@@ -19,6 +19,10 @@ export async function requireAccount(ctx: MutationCtx) {
   }
   const user = await ctx.db.get("users", userId);
   if (!user) throw new ConvexError("Account is no longer available");
+  const deletion = await ctx.db.query("accountDeletionJobs")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  if (deletion) throw new ConvexError("Account deletion is in progress.");
   return {
     ownerId: user._id,
     tokenIdentifier: identity.tokenIdentifier,

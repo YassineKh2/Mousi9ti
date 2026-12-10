@@ -23,6 +23,19 @@ const syncRecordId = v.union(
 
 export default defineSchema({
 	...authTables,
+	authVerifiers: authTables.authVerifiers.index("sessionId", ["sessionId"]),
+	accountDeletionChallenges: defineTable({
+		userId: v.id("users"),
+		sessionId: v.id("authSessions"),
+		codeHash: v.string(),
+		expiresAt: v.number(),
+		attempts: v.number(),
+		windowStartedAt: v.number(),
+		requestCount: v.number(),
+	}).index("by_userId", ["userId"]),
+	accountDeletionJobs: defineTable({
+		userId: v.id("users"),
+	}).index("by_userId", ["userId"]),
 	syncRecords: defineTable({
 		ownerId: v.id("users"),
 		recordId: syncRecordId,

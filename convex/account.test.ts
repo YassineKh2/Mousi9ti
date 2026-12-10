@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import type { GoogleProfile } from "@auth/core/providers/google";
@@ -74,12 +74,12 @@ describe("account authentication boundary", () => {
       await data
         .identity(data.userA, data.sessionA)
         .mutation(api.account.current, {}),
-      ).toEqual({ ownerId: data.userA, email: "a@example.com", name: "Account A" });
+      ).toEqual({ ownerId: data.userA, email: "a@example.com", name: "Account A", hasPassword: false });
     expect(
       await data
         .identity(data.userB, data.sessionB)
         .mutation(api.account.current, {}),
-      ).toEqual({ ownerId: data.userB, email: "b@example.com", name: "Account B" });
+      ).toEqual({ ownerId: data.userB, email: "b@example.com", name: "Account B", hasPassword: false });
   });
 
   it("rejects client-supplied identity arguments rather than trusting them", async () => {
@@ -126,6 +126,141 @@ describe("account authentication boundary", () => {
     ).rejects.toThrow("Session is no longer available");
   });
 
+  it("requires the requesting session and a valid code before deleting linked accounts and synced data", async () => {
+    vi.useFakeTimers();
+    try {
+      const data = await fixture();
+      const ids = await data.backend.run(async (ctx) => {
+        await ctx.db.patch("users", data.userA, { emailVerificationTime: Date.now() });
+        const password = await ctx.db.insert("authAccounts", {
+          userId: data.userA, provider: "password", providerAccountId: "a@example.com", emailVerified: "a@example.com",
+        });
+        const google = await ctx.db.insert("authAccounts", { userId: data.userA, provider: "google", providerAccountId: "google-a" });
+        await ctx.db.insert("authVerificationCodes", {
+          accountId: password, provider: "resend-email-verification", code: "hash", expirationTime: Date.now() + 60_000,
+        });
+        await ctx.db.insert("authRefreshTokens", { sessionId: data.sessionA, expirationTime: Date.now() + 60_000 });
+        await ctx.db.insert("authVerifiers", { sessionId: data.sessionA, signature: "state" });
+        await ctx.db.insert("syncRecords", {
+          ownerId: data.userA, recordId: "mous9iti_tasks", revision: 1, sequence: 1,
+          value: "[]", deleted: false, operationId: "op", updatedAt: Date.now(),
+        });
+        const additionalRecords = [
+          "Mousi9ti_settings_v1", "Mousi9ti_sessions_v1", "Mousi9ti_streak_v1",
+          "mous9iti_custom_tags", "mous9iti_weekly_schedule", "Mousi9ti_custom_chords_v1",
+        ] as const;
+        for (const [index, recordId] of additionalRecords.entries()) {
+          await ctx.db.insert("syncRecords", {
+            ownerId: data.userA, recordId, revision: 1, sequence: index + 2,
+            value: "[]", deleted: false, operationId: `record-${index}`, updatedAt: Date.now(),
+          });
+          await ctx.db.insert("syncConflicts", {
+            ownerId: data.userA, recordId, revision: 1, value: "[]", deleted: false,
+            operationId: `conflict-${index}`, archivedAt: Date.now(),
+          });
+        }
+        await ctx.db.insert("syncOperationReceipts", {
+          ownerId: data.userA, recordId: "mous9iti_tasks", revision: 1, operationId: "op", conflict: false,
+        });
+        for (let index = 0; index < 101; index++) {
+          await ctx.db.insert("syncOperationReceipts", {
+            ownerId: data.userA, recordId: "mous9iti_tasks", revision: 1,
+            operationId: `receipt-${index}`, conflict: false,
+          });
+        }
+        await ctx.db.insert("passwordResetRateLimits", { accountId: password, count: 1, windowStartedAt: Date.now() });
+        await ctx.db.insert("emailVerificationRateLimits", { accountId: password, count: 1, windowStartedAt: Date.now() });
+        await ctx.db.insert("authRateLimits", { identifier: "a@example.com", lastAttemptTime: Date.now(), attemptsLeft: 5 });
+        const other = await ctx.db.insert("syncRecords", {
+          ownerId: data.userB, recordId: "mous9iti_tasks", revision: 1, sequence: 1,
+          value: "[\"keep\"]", deleted: false, operationId: "other", updatedAt: Date.now(),
+        });
+        return { password, google, other };
+      });
+      const owner = data.identity(data.userA, data.sessionA);
+      await owner.mutation(internal.account.createDeletionChallenge, { codeHash: "correct" });
+      await expect(owner.mutation(internal.account.acceptDeletion, { codeHash: "incorrect" })).resolves.toBe(false);
+      await expect(data.identity(data.userB, data.sessionB).mutation(internal.account.acceptDeletion, { codeHash: "correct" })).resolves.toBe(false);
+      const anotherSession = await data.backend.run((ctx) => ctx.db.insert("authSessions", {
+        userId: data.userA, expirationTime: Date.now() + 60_000,
+      }));
+      await expect(data.identity(data.userA, anotherSession).mutation(internal.account.acceptDeletion, { codeHash: "correct" })).resolves.toBe(false);
+      expect(await owner.mutation(api.account.current, {})).toMatchObject({ hasPassword: true });
+      await expect(owner.mutation(internal.account.acceptDeletion, { codeHash: "correct" })).resolves.toBe(true);
+      await expect(owner.mutation(api.account.current, {})).rejects.toThrow("deletion is in progress");
+      await expect(data.backend.mutation(internal.auth.store, { args: {
+        type: "signIn", userId: data.userA, generateTokens: false,
+      } })).rejects.toThrow("deletion is in progress");
+      await data.backend.finishAllScheduledFunctions(() => vi.runAllTimers(), 100);
+      const remaining = await data.backend.run(async (ctx) => ({
+        user: await ctx.db.get("users", data.userA),
+        password: await ctx.db.get("authAccounts", ids.password),
+        google: await ctx.db.get("authAccounts", ids.google),
+        other: await ctx.db.get("syncRecords", ids.other),
+        sessions: await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", data.userA)).collect(),
+        records: await ctx.db.query("syncRecords").withIndex("by_ownerId_and_recordId", (q) => q.eq("ownerId", data.userA)).collect(),
+        receipts: await ctx.db.query("syncOperationReceipts").withIndex("by_ownerId_and_operationId", (q) => q.eq("ownerId", data.userA)).collect(),
+        conflicts: await ctx.db.query("syncConflicts").withIndex("by_ownerId_and_archivedAt", (q) => q.eq("ownerId", data.userA)).collect(),
+        refresh: await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", data.sessionA)).collect(),
+        verifiers: await ctx.db.query("authVerifiers").withIndex("sessionId", (q) => q.eq("sessionId", data.sessionA)).collect(),
+        resetLimits: await ctx.db.query("passwordResetRateLimits").withIndex("by_accountId", (q) => q.eq("accountId", ids.password)).collect(),
+        verifyLimits: await ctx.db.query("emailVerificationRateLimits").withIndex("by_accountId", (q) => q.eq("accountId", ids.password)).collect(),
+        authLimits: await ctx.db.query("authRateLimits").withIndex("identifier", (q) => q.eq("identifier", "a@example.com")).collect(),
+      }));
+      expect(remaining).toMatchObject({
+        user: null, password: null, google: null, sessions: [], records: [], receipts: [], conflicts: [],
+        refresh: [], verifiers: [], resetLimits: [], verifyLimits: [], authLimits: [],
+        other: { value: "[\"keep\"]" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("limits deletion-code guesses and email requests", async () => {
+    const data = await fixture();
+    await data.backend.run((ctx) => ctx.db.patch("users", data.userA, { emailVerificationTime: Date.now() }));
+    const owner = data.identity(data.userA, data.sessionA);
+    await owner.mutation(internal.account.createDeletionChallenge, { codeHash: "correct" });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await expect(owner.mutation(internal.account.acceptDeletion, { codeHash: "wrong" })).resolves.toBe(false);
+    }
+    await expect(owner.mutation(internal.account.acceptDeletion, { codeHash: "correct" })).resolves.toBe(false);
+    await owner.mutation(internal.account.createDeletionChallenge, { codeHash: "next" });
+    await owner.mutation(internal.account.createDeletionChallenge, { codeHash: "last" });
+    await expect(owner.mutation(internal.account.createDeletionChallenge, { codeHash: "extra" })).rejects.toThrow("Too many deletion emails");
+    expect(await data.backend.run((ctx) => ctx.db.get("users", data.userA))).not.toBeNull();
+  });
+
+  it("emails a deletion code only for the authenticated verified account", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("RESEND_API_KEY", "test-key");
+    vi.stubEnv("RESEND_FROM", "Mousi9ti <test@example.com>");
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const data = await fixture();
+      await data.backend.run((ctx) => ctx.db.patch("users", data.userA, { emailVerificationTime: Date.now() }));
+      await expect(data.backend.action(api.account.requestDeletionCode, {})).rejects.toThrow("Authentication required");
+      const owner = data.identity(data.userA, data.sessionA);
+      await owner.action(api.account.requestDeletionCode, {});
+      const request = fetchMock.mock.calls[0]?.[1];
+      if (!request) throw new Error("Missing deletion email");
+      const body = JSON.parse(String(request.body)) as { to: string[]; text: string };
+      expect(body.to).toEqual(["a@example.com"]);
+      const code = body.text.match(/\b[0-9a-f]{32}\b/)?.[0];
+      expect(code).toBeDefined();
+      await expect(owner.action(api.account.confirmDeletion, { code: "0".repeat(32) })).resolves.toBe(false);
+      await expect(owner.action(api.account.confirmDeletion, { code: code! })).resolves.toBe(true);
+      await data.backend.finishAllScheduledFunctions(() => vi.runAllTimers(), 100);
+      expect(await data.backend.run((ctx) => ctx.db.get("users", data.userA))).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
+
   it("does not write account or application records when verifying identity", async () => {
     const data = await fixture();
     const before = await data.backend.run((ctx) =>
@@ -139,6 +274,8 @@ describe("account authentication boundary", () => {
     );
     expect(after).toEqual(before);
     expect(Object.keys(schema.tables).sort()).toEqual([
+      "accountDeletionChallenges",
+      "accountDeletionJobs",
       "authAccounts",
       "authRateLimits",
       "authRefreshTokens",

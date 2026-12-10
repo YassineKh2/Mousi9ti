@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { it } from "node:test";
 import {
   getMajorMinorVersion,
@@ -24,10 +25,14 @@ it("ignores malformed version values when comparing releases", () => {
   assert.equal(isMajorOrMinorVersionAhead("2.2.0", "next"), false);
 });
 
-it("lists all five releases in descending version order", () => {
+it("lists the app version first and preserves earlier releases in order", () => {
+  const { version } = JSON.parse(
+    readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+  );
+  assert.equal(RELEASES[0]?.version, version);
   assert.deepEqual(
     RELEASES.map((release) => release.version),
-    ["1.3.1", "1.3.0", "1.2.0", "1.1.0", "1.0.0"],
+    ["2.0.0", "1.3.1", "1.3.0", "1.2.0", "1.1.0", "1.0.0"],
   );
 });
 

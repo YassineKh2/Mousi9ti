@@ -17,6 +17,7 @@ const sdk = vi.hoisted(() => ({
   actions: { signIn: vi.fn(), signOut: vi.fn() },
   verify: vi.fn(),
   query: vi.fn(),
+  action: vi.fn(),
   clients: vi.fn(),
   provider: vi.fn(),
   close: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock("convex/react", () => ({
     mutation = (reference: unknown, args: { expectedOwnerId?: string }) =>
       args?.expectedOwnerId ? sdk.query(reference, args) : sdk.verify(reference, args);
     query = sdk.query;
+    action = sdk.action;
     close() {
       sdk.close();
       return Promise.resolve();
@@ -186,6 +188,7 @@ beforeEach(() => {
     nextSequence: 0,
     hasConflicts: false,
   });
+  sdk.action.mockReset();
   sdk.clients.mockReset();
   sdk.provider.mockClear();
   sdk.close.mockClear();
@@ -278,6 +281,74 @@ describe("optional accounts keep the workspace local", () => {
     expect(onOpenAuthPage).toHaveBeenLastCalledWith("signIn");
     await click("Create account");
     expect(onOpenAuthPage).toHaveBeenLastCalledWith("signUp");
+    preserved();
+  });
+
+  it("allows password accounts to change passwords using an emailed code", async () => {
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    sdk.verify.mockResolvedValue({ ownerId: "user-a", email: "a@example.com", name: "Account A", hasPassword: true });
+    sdk.action.mockResolvedValueOnce({ tokens: null });
+    await render();
+    await click("Change password");
+    await click("Send password code");
+    expect(sdk.action).toHaveBeenCalledWith(expect.anything(), {
+      provider: "password", params: { flow: "reset", email: "a@example.com" },
+    });
+    expect(sdk.actions.signIn).not.toHaveBeenCalled();
+    await fillInput("passwordChangeCode", "reset-code");
+    await fillInput("newAccountPassword", "a-new-password-123");
+    await fillInput("confirmAccountPassword", "a-new-password-123");
+    sdk.actions.signIn.mockResolvedValueOnce({ signingIn: true });
+    await click("Save new password");
+    expect(sdk.actions.signIn).toHaveBeenCalledWith("password", {
+      flow: "reset-verification", email: "a@example.com", code: "reset-code", newPassword: "a-new-password-123",
+    });
+    expect(container.textContent).toContain("Password changed.");
+    preserved();
+  });
+
+  it("hides password changes for Google-only accounts and prominently warns before deletion", async () => {
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    sdk.verify.mockResolvedValue({ ownerId: "user-a", email: "a@example.com", name: "Account A", hasPassword: false });
+    await render();
+    expect(container.textContent).not.toContain("Change password");
+    expect(container.textContent).toContain("Danger zone: permanently delete account");
+    expect(container.textContent).toContain("all linked Google and email/password sign-ins");
+    expect(container.textContent).toContain("Copies and pending changes on this and other devices remain");
+  });
+
+  it("requires a deletion code and typed confirmation before starting deletion", async () => {
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    sdk.verify.mockResolvedValue({ ownerId: "user-a", email: "a@example.com", name: "Account A", hasPassword: true });
+    sdk.action.mockResolvedValueOnce(null).mockResolvedValueOnce(true);
+    await render();
+    await click("Delete my account");
+    await click("Send deletion code");
+    expect(sdk.action).toHaveBeenCalledTimes(1);
+    await fillInput("deletionCode", "0123456789abcdef0123456789abcdef");
+    const deleteButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Permanently delete account",
+    );
+    expect(deleteButton?.disabled).toBe(true);
+    await fillInput("deleteConfirmation", "DELETE");
+    await click("Permanently delete account");
+    expect(sdk.action).toHaveBeenCalledTimes(2);
+    expect(sdk.actions.signOut).toHaveBeenCalledOnce();
+    preserved();
+  });
+
+  it("keeps the user signed in when the deletion code is rejected", async () => {
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    sdk.verify.mockResolvedValue({ ownerId: "user-a", email: "a@example.com", name: "Account A", hasPassword: false });
+    sdk.action.mockResolvedValueOnce(null).mockResolvedValueOnce(false);
+    await render();
+    await click("Delete my account");
+    await click("Send deletion code");
+    await fillInput("deletionCode", "0123456789abcdef0123456789abcdef");
+    await fillInput("deleteConfirmation", "DELETE");
+    await click("Permanently delete account");
+    expect(container.textContent).toContain("The deletion code is invalid, expired, or has too many attempts.");
+    expect(sdk.actions.signOut).not.toHaveBeenCalled();
     preserved();
   });
 

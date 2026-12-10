@@ -47,6 +47,31 @@ describe("password verification flow", () => {
       provider: "password", params: { flow: "email-verification", email, code },
     });
     expect(verified.tokens?.token).toBeTruthy();
+    const token = verified.tokens?.token;
+    if (!token) throw new Error("Missing verified token");
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { sub: string };
+    const signedIn = backend.withIdentity({
+      subject: payload.sub, issuer: "https://test.convex.site",
+      tokenIdentifier: `https://test.convex.site|${payload.sub}`,
+    });
+    fetchMock.mockClear();
+    await signedIn.action(api.auth.signIn, { provider: "password", params: { flow: "reset", email } });
+    const changeRequest = fetchMock.mock.calls[0]?.[1];
+    if (!changeRequest) throw new Error("Missing password change email");
+    const changeBody = JSON.parse(String(changeRequest.body)) as { text: string };
+    const changeCode = changeBody.text.match(/\b[0-9a-f]{32}\b/)?.[0];
+    expect(changeCode).toBeDefined();
+    const changed = await signedIn.action(api.auth.signIn, { provider: "password", params: {
+      flow: "reset-verification", email, code: changeCode, newPassword: "a-different-secure-passphrase",
+    } });
+    expect(changed.tokens?.token).toBeTruthy();
+    await expect(backend.action(api.auth.signIn, {
+      provider: "password", params: { flow: "signIn", email, password: "a-secure-passphrase" },
+    })).rejects.toThrow();
+    const newLogin = await backend.action(api.auth.signIn, {
+      provider: "password", params: { flow: "signIn", email, password: "a-different-secure-passphrase" },
+    });
+    expect(newLogin.tokens?.token).toBeTruthy();
 
     const googleOwner = await backend.run(async (ctx) => {
       const ownerId = await ctx.db.insert("users", { email: "google@example.com", emailVerificationTime: Date.now() });

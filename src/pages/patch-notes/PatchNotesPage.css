@@ -571,3 +571,64 @@
     transition: none;
   }
 }
+
+.patch-notes-sync-art {
+  grid-column: 2 / -1;
+  width: 100%;
+  max-width: 40rem;
+  margin: 0.375rem 0 0;
+  overflow: clip;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 0.75rem;
+  background:
+    radial-gradient(
+      ellipse at center,
+      color-mix(in oklab, var(--color-primary) 16%, transparent),
+      transparent 72%
+    ),
+    var(--color-surface-container-low);
+}
+
+.patch-notes-sync-art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.patch-notes-sync-art__staff {
+  stroke: var(--color-outline-variant);
+}
+
+.patch-notes-sync-art__signal {
+  stroke: var(--color-primary);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
+}
+
+.patch-notes-sync-art__disc {
+  fill: var(--color-surface-container);
+  stroke: var(--color-primary);
+  stroke-width: 1.5;
+}
+
+.patch-notes-sync-art__grooves {
+  stroke: var(--color-outline-variant);
+}
+
+.patch-notes-sync-art__grooves path {
+  stroke: var(--color-outline);
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+
+.patch-notes-sync-art__label {
+  fill: var(--color-primary);
+}
+
+.patch-notes-sync-art__note {
+  stroke: var(--color-on-primary);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}

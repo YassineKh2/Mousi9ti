@@ -29,6 +29,12 @@ No Resend account, API key, sender domain, or credentials are configured in this
 
 When a user adds Google sign-in with the same verified email as an existing password account, it uses the existing account and workspace. Conversely, a new password account is linked to the existing Google account only after the email code is verified. Google profiles without a verified email are rejected. The automatic link is limited to a new, empty account; existing accounts with separate data are not merged automatically. This does not migrate browser-local data or pending changes.
 
+## Account Security and Deletion
+
+Signed-in users with a password can change it from Account settings using a Resend email code. Google-only accounts have no Mousi9ti password to change. Changing a password invalidates other sessions.
+
+The Account settings danger zone requires an emailed code and a typed confirmation before deletion. Once accepted, account access is blocked immediately and background cleanup removes the account, all linked sign-in methods, sessions, and synced data. Cleanup is retried in the background. The Google account itself is unaffected. Local copies and unsynced changes on this and other devices are not deleted and can no longer sync to the deleted account; export a local backup first if needed.
+
 ## Development Setup
 
 1. Select an approved DEVELOPMENT Convex project with `npm run convex:dev`. Do not select production or an unrelated populated deployment.
