@@ -19,6 +19,9 @@ export const SYNCABLE_STORAGE_KEYS = [
 
 export type SyncableStorageKey = (typeof SYNCABLE_STORAGE_KEYS)[number];
 
+/** "complete": this device uses the account workspace. "guest": the user chose this device's guest data. */
+export type DeviceSyncSetup = "complete" | "guest";
+
 export interface PendingStorageOperation {
   operationId: string;
   recordId: SyncableStorageKey;
@@ -43,15 +46,18 @@ const QUEUE_PREFIX = "Mousi9ti_sync_queue_v1:";
 const REVISION_PREFIX = "Mousi9ti_sync_revision_v1:";
 const ACCOUNT_DATA_PREFIX = "Mousi9ti_account_data_v1:";
 const MIGRATION_BACKUP_PREFIX = "Mousi9ti_sync_migration_backup_v1:";
+const SETUP_PREFIX = "Mousi9ti_sync_setup_v1:";
+const ENABLED_PREFIX = "Mousi9ti_sync_enabled_v1:";
 const SYNC_METADATA_PREFIXES = [
   JOURNAL_PREFIX,
   QUEUE_PREFIX,
   REVISION_PREFIX,
   ACCOUNT_DATA_PREFIX,
   MIGRATION_BACKUP_PREFIX,
+  SETUP_PREFIX,
   "Mousi9ti_sync_migration_latest_v1:",
   "Mousi9ti_sync_migration_active_v1:",
-  "Mousi9ti_sync_enabled_v1:",
+  ENABLED_PREFIX,
   "Mousi9ti_sync_last_success_v1:",
   "Mousi9ti_sync_cursor_v1:",
   "Mousi9ti_sync_conflict_v1:",
@@ -113,7 +119,7 @@ export class LocalFirstStorage {
       this.activateGuestWorkspace();
       return false;
     }
-    const enabled = this.storage.getItem(`Mousi9ti_sync_enabled_v1:${encodedOwner(ownerId)}`) === "true";
+    const enabled = this.getSyncPreference(ownerId);
     const changed = this.ownerId !== ownerId;
     this.activateAccountWorkspace(ownerId, enabled);
     if (changed) this.notifyWorkspaceChanged();
@@ -154,6 +160,68 @@ export class LocalFirstStorage {
 
   deactivateSyncKeepWorkspace() {
     this.setSyncEnabled(false);
+  }
+
+  /** Stops sync for this session without changing the saved pause preference. */
+  suspendSync() {
+    this.syncEnabled = false;
+  }
+
+  /** Sync is on unless the user paused it for this account on this device. */
+  getSyncPreference(ownerId: string) {
+    return this.storage.getItem(`${ENABLED_PREFIX}${encodedOwner(ownerId)}`) !== "false";
+  }
+
+  getDeviceSyncSetup(ownerId: string): DeviceSyncSetup | null {
+    const stored = this.storage.getItem(`${SETUP_PREFIX}${encodedOwner(ownerId)}`);
+    if (stored === "complete" || stored === "guest") return stored;
+    // Workspaces created before setup tracking: the selected one is in use; others were left for guest data.
+    if (this.getSelectedLocalOwnerId() === ownerId) return "complete";
+    return this.hasLocalAccountWorkspace(ownerId) ? "guest" : null;
+  }
+
+  setDeviceSyncSetup(ownerId: string, setup: DeviceSyncSetup) {
+    this.writeMetadata(`${SETUP_PREFIX}${encodedOwner(ownerId)}`, setup);
+  }
+
+  hasLocalAccountWorkspace(ownerId: string) {
+    const owner = encodedOwner(ownerId);
+    const prefixes = [`${ACCOUNT_DATA_PREFIX}${owner}:`, `${QUEUE_PREFIX}${owner}:`, `${REVISION_PREFIX}${owner}:`];
+    for (let index = 0; index < this.storage.length; index += 1) {
+      const key = this.storage.key(index);
+      if (!key) continue;
+      if (key === `${ENABLED_PREFIX}${owner}` || prefixes.some((prefix) => key.startsWith(prefix))) return true;
+    }
+    return false;
+  }
+
+  /** Removes a freshly downloaded account cache after a failed setup. Refuses if it holds unsent changes. */
+  discardUnsyncedAccountCache(ownerId: string) {
+    if (this.getPendingOperationsForOwner(ownerId).length > 0) {
+      throw new Error("This account cache has unsent changes and was kept.");
+    }
+    if (this.getSelectedLocalOwnerId() === ownerId) this.clearSelectedAccountWorkspace();
+    else if (this.ownerId === ownerId) this.activateGuestWorkspace();
+    const owner = encodedOwner(ownerId);
+    const prefixes = [`${ACCOUNT_DATA_PREFIX}${owner}:`, `${REVISION_PREFIX}${owner}:`];
+    const exact = new Set([
+      `${ENABLED_PREFIX}${owner}`,
+      `Mousi9ti_sync_cursor_v1:${owner}`,
+      `Mousi9ti_sync_last_success_v1:${owner}`,
+    ]);
+    const keys: string[] = [];
+    for (let index = 0; index < this.storage.length; index += 1) {
+      const key = this.storage.key(index);
+      if (key && (exact.has(key) || prefixes.some((prefix) => key.startsWith(prefix)))) keys.push(key);
+    }
+    for (const key of keys) this.storage.removeItem(key);
+  }
+
+  /** Marks the selected account's setup as "guest" and shows this device's guest data. */
+  returnToGuestWorkspace() {
+    const ownerId = this.getSelectedLocalOwnerId() ?? this.ownerId;
+    if (ownerId) this.setDeviceSyncSetup(ownerId, "guest");
+    this.clearSelectedAccountWorkspace();
   }
 
   selectVerifiedAccountWorkspace(ownerId: string, syncEnabled: boolean, notify = true) {
@@ -249,7 +317,7 @@ export class LocalFirstStorage {
       const raw = this.storage.getItem(key);
       if (!raw) continue;
       const operation = JSON.parse(raw) as PendingStorageOperation;
-      if (key !== this.queueKey(this.ownerId, operation.operationId)) {
+      if (key !== this.queueKey(ownerId, operation.operationId)) {
         throw new Error("The local sync queue contains a mismatched operation.");
       }
       operations.push(operation);
@@ -413,16 +481,25 @@ export class LocalFirstStorage {
     return snapshot;
   }
 
-  saveMigrationRecovery(ownerId: string, migrationId: string, guest: Record<string, string>) {
+  saveMigrationRecovery(
+    ownerId: string,
+    migrationId: string,
+    guest: Record<string, string>,
+    options: { activate?: boolean; account?: Record<string, string> } = {},
+  ) {
     const key = this.migrationBackupKey(ownerId, migrationId);
     const backup = JSON.stringify({
       migrationId,
       ownerId,
       createdAt: Date.now(),
       guest,
-      account: this.getAccountStorageSnapshot(ownerId),
+      account: options.account ?? this.getAccountStorageSnapshot(ownerId),
     });
-    this.writeMetadata(key, backup, "Migration stopped: the browser could not store a recovery copy. Download a local backup and free space before retrying.");
+    this.writeMetadata(key, backup, "Sync setup stopped: the browser could not store a recovery copy. Download a local backup and free space before retrying.");
+    if (options.activate === false) {
+      this.writeMetadata(this.migrationLatestKey(ownerId), migrationId, "Sync setup recovery index could not be saved. Nothing was changed.");
+      return;
+    }
     const activeKey = this.migrationActiveKey(ownerId);
     const previousActive = this.storage.getItem(activeKey);
     try {
@@ -468,7 +545,8 @@ export class LocalFirstStorage {
       const value = snapshot[key];
       if (value !== undefined) this.commitSyncableWrite(key, value, `migration:${migrationId}:${key}`);
     }
-    this.completeMigrationIfDrained(this.requireOwner(), migrationId);
+    // The journaled queue now holds the upload. Re-queuing later could overwrite newer local edits.
+    this.completeMigration(this.requireOwner(), migrationId);
   }
 
   private commitSyncableWrite(key: SyncableStorageKey, value: string | null, operationId: string = crypto.randomUUID()) {
@@ -709,11 +787,14 @@ export class LocalFirstStorage {
     const keys = new Set<string>();
     for (let index = 0; index < this.storage.length; index += 1) {
       const key = this.storage.key(index);
-      if (!key || SYNC_METADATA_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
+      if (!key) continue;
       if (key.startsWith(ACCOUNT_DATA_PREFIX)) {
         const [ownerId, encodedKey] = key.slice(ACCOUNT_DATA_PREFIX.length).split(":");
         if (this.ownerId && decodeURIComponent(ownerId) === this.ownerId) keys.add(decodeURIComponent(encodedKey));
-      } else if (!this.ownerId || !isSyncableKey(key)) {
+      } else if (
+        !SYNC_METADATA_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
+        (!this.ownerId || !isSyncableKey(key))
+      ) {
         keys.add(key);
       }
     }

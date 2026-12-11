@@ -169,6 +169,8 @@ describe("account authentication boundary", () => {
           });
         }
         await ctx.db.insert("passwordResetRateLimits", { accountId: password, count: 1, windowStartedAt: Date.now() });
+        await ctx.db.insert("newAccountSyncSetup", { userId: data.userA });
+        await ctx.db.insert("syncSetupReceipts", { ownerId: data.userA, setupId: "setup" });
         await ctx.db.insert("emailVerificationRateLimits", { accountId: password, count: 1, windowStartedAt: Date.now() });
         await ctx.db.insert("authRateLimits", { identifier: "a@example.com", lastAttemptTime: Date.now(), attemptsLeft: 5 });
         const other = await ctx.db.insert("syncRecords", {
@@ -206,10 +208,12 @@ describe("account authentication boundary", () => {
         resetLimits: await ctx.db.query("passwordResetRateLimits").withIndex("by_accountId", (q) => q.eq("accountId", ids.password)).collect(),
         verifyLimits: await ctx.db.query("emailVerificationRateLimits").withIndex("by_accountId", (q) => q.eq("accountId", ids.password)).collect(),
         authLimits: await ctx.db.query("authRateLimits").withIndex("identifier", (q) => q.eq("identifier", "a@example.com")).collect(),
+        markers: await ctx.db.query("newAccountSyncSetup").withIndex("by_userId", (q) => q.eq("userId", data.userA)).collect(),
+        setups: await ctx.db.query("syncSetupReceipts").withIndex("by_ownerId_and_setupId", (q) => q.eq("ownerId", data.userA)).collect(),
       }));
       expect(remaining).toMatchObject({
         user: null, password: null, google: null, sessions: [], records: [], receipts: [], conflicts: [],
-        refresh: [], verifiers: [], resetLimits: [], verifyLimits: [], authLimits: [],
+        refresh: [], verifiers: [], resetLimits: [], verifyLimits: [], authLimits: [], markers: [], setups: [],
         other: { value: "[\"keep\"]" },
       });
     } finally {
@@ -283,12 +287,14 @@ describe("account authentication boundary", () => {
       "authVerificationCodes",
       "authVerifiers",
       "emailVerificationRateLimits",
+      "newAccountSyncSetup",
       "passwordResetRateLimits",
       "pendingEmailVerification",
       "syncConflicts",
       "syncOperationReceipts",
       "syncRateLimits",
       "syncRecords",
+      "syncSetupReceipts",
       "syncWorkspaces",
       "users",
     ]);
@@ -360,6 +366,9 @@ describe("account authentication boundary", () => {
         if (!created || typeof created !== "object" || !("account" in created)) throw new Error("Account was not created");
         const account = created.account;
         expect(account.userId).not.toBe(owner);
+        const markerFor = (userId: typeof owner) => backend.run((ctx) => ctx.db.query("newAccountSyncSetup")
+          .withIndex("by_userId", (q) => q.eq("userId", userId)).collect());
+        expect(await markerFor(account.userId)).toHaveLength(1);
         await backend.mutation(internal.auth.store, { args: {
           type: "createVerificationCode", accountId: account._id, provider: "resend-email-verification",
           email: "link@example.com", code: "verification-code", expirationTime: Date.now() + 60_000,
@@ -381,6 +390,8 @@ describe("account authentication boundary", () => {
         const linked = await backend.run((ctx) => ctx.db.get("authAccounts", account._id));
         expect(linked?.userId).toBe(owner);
         expect(linked?.emailVerified).toBe("link@example.com");
+        expect(await markerFor(account.userId)).toEqual([]);
+        expect(await markerFor(owner)).toEqual([]);
       });
 
       it("does not automatically merge an existing account with workspace data", async () => {

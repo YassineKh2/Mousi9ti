@@ -839,7 +839,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       if (mode === "full") {
         const confirmed = window.confirm(
-          `Restore the FULL Mousi9ti backup exported ${dateLabel}? This replaces all current app data in this browser with the backup, including stats, chords, practice data, tasks, progressions, settings, and preferences. Current data will be permanently overwritten. Continue?`,
+          `Restore the FULL Mousi9ti backup exported ${dateLabel}? This replaces the current workspace data, including stats, chords, practice data, tasks, progressions, settings, and preferences. If this device shows your signed-in account's data, syncable changes are also sent to your account and your other synced devices (if sync is paused or you're offline, when it resumes). Continue?`,
         );
         if (confirmed) onImportFullData(backup);
         return;
@@ -854,7 +854,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         .map((category) => BACKUP_CATEGORY_LABELS[category])
         .join(", ");
       const confirmed = window.confirm(
-        `Import ${categoryNames} from the backup exported ${dateLabel}? The selected categories will replace their current data. Other categories will remain unchanged. Continue?`,
+        `Import ${categoryNames} from the backup exported ${dateLabel}? The selected categories will replace their current data. Other categories will remain unchanged. If this device shows your signed-in account's data, syncable changes are also sent to your account and your other synced devices (if sync is paused or you're offline, when it resumes). Continue?`,
       );
       if (confirmed) onImportSelectedData(backup, selectedImportCategories);
     } catch (error) {
@@ -1909,6 +1909,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               hidden={activeTab !== "data"}
               className="settings-panel-enter space-y-4"
             >
+              <p className="rounded-lg border border-outline-variant/30 px-4 py-3 text-xs leading-relaxed text-on-surface-variant">
+                Changes affect the data this device is showing. When you are
+                signed in and this device shows your account&apos;s data (sync
+                is on by default after setup), syncable changes also go to your account and
+                your other synced devices. If sync is paused or you are offline,
+                they are sent when it resumes; other devices update when they
+                next connect. If this device shows its own data instead, your
+                account is not changed. Downloaded backup files are never
+                changed.
+                Recovery is not guaranteed; export a backup before replacing or
+                deleting data.
+              </p>
               <SettingsCard
                 id="settings-backup-heading"
                 title="Backup & Restore"
@@ -2090,7 +2102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => {
                       if (
                         window.confirm(
-                          "Delete saved statistics permanently? This removes session history, streak history, task and practice activity logs, and saved task time records. Your tasks, settings, and saved chords stay. Any active session continues and may create new statistics. EVERYTHING IS PERMANENT for the data being deleted. Continue?",
+                          "Delete saved statistics from this workspace? This removes session history, streak history, task and practice activity logs, and saved task time records. Your tasks, settings, and saved chords stay. Any active session continues and may create new statistics. If this device shows your signed-in account's data, syncable changes are also sent to your account and your other synced devices (if sync is paused or you're offline, when it resumes). Continue?",
                         )
                       ) {
                         onClearStatsData();
@@ -2112,7 +2124,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => {
                       if (
                         window.confirm(
-                          "Delete all saved chord data permanently? This removes custom guitar and piano chords, saved chord selections, and saved builder progressions. Your tasks, statistics, and settings stay. EVERYTHING IS PERMANENT and cannot be recovered. Continue?",
+                          "Delete all saved chord data from this workspace? This removes custom guitar and piano chords, saved chord selections, and saved builder progressions. Your tasks, statistics, and settings stay. If this device shows your signed-in account's data, these changes are also sent to your account and your other synced devices (if sync is paused or you're offline, when it resumes). Continue?",
                         )
                       ) {
                         onClearSavedChords();
@@ -2127,14 +2139,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <SettingRow
                   title="Delete All Data"
                   titleId="delete-all-data-heading"
-                  description="Permanently removes tasks, settings, statistics, and all saved chord data from this browser."
+                  description="Removes tasks, settings, statistics, and saved chord data from the current workspace."
                 >
                   <button
                     type="button"
                     onClick={() => {
                       if (
                         window.confirm(
-                          "Delete ALL Mousi9ti data from this browser? This permanently removes all app data, including practice tasks, settings, preferences, statistics, custom chords, saved chord selections, and saved progressions. EVERYTHING IS PERMANENT and cannot be recovered. Continue?",
+                          "Delete ALL Mousi9ti data from this workspace? This removes app data including practice tasks, settings, preferences, statistics, custom chords, saved chord selections, and saved progressions. If this device shows your signed-in account's data, syncable changes are also sent to your account and your other synced devices (if sync is paused or you're offline, when it resumes). Continue?",
                         )
                       ) {
                         onClearData();

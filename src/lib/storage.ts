@@ -74,7 +74,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   syncPracticeTimerWithTimer: false,
 };
 
-const DEFAULT_DASHBOARD_LAYOUT: DashboardLayoutData = {
+export const DEFAULT_DASHBOARD_LAYOUT: DashboardLayoutData = {
   rows: [
     {
       id: "row-1",
@@ -414,12 +414,8 @@ export function saveChordSelections(chords: ChordSelection[]): void {
 }
 
 export function clearSavedChordSelections(): void {
-  try {
-    appStorage.setItem(STORAGE_KEYS.CHORD_SELECTIONS, "[]");
-    window.dispatchEvent(new Event("mousi9ti-chord-selections-changed"));
-  } catch (e) {
-    console.error("Failed to clear chord selections", e);
-  }
+  appStorage.removeItem(STORAGE_KEYS.CHORD_SELECTIONS);
+  window.dispatchEvent(new Event("mousi9ti-chord-selections-changed"));
 }
 
 export function clearSavedStatsData(): void {

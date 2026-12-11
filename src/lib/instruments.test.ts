@@ -7,6 +7,7 @@ import {
   resolveRecordInstrument,
 } from "./instruments";
 import {
+  clearSavedChordSelections,
   getSavedPracticeActivities,
   getSavedSessions,
   getSavedSettings,
@@ -19,7 +20,8 @@ import {
   saveSettings,
   saveTaskAttribution,
 } from "./storage";
-import { getBackupCategory, restoreAppBackup } from "./appBackup";
+import { createAppBackup, getBackupCategory, restoreAppBackup } from "./appBackup";
+import { appStorage } from "./localFirstStorage";
 import type { Session, TaskTimeAttribution } from "../types";
 
 class MockStorage {
@@ -332,6 +334,91 @@ it("migrates a legacy backup after restore using its settings and includes the a
   const writes = storage.writes;
   migrateInstrumentData();
   assert.equal(storage.writes, writes);
+});
+
+it("queues only changed account collections for a selective backup import", () => {
+  appStorage.activateAccountWorkspace("import-test", true);
+  try {
+    appStorage.applyRemote("mous9iti_tasks", '[{"id":"task","instrument":"guitar"}]', 1, false);
+    appStorage.applyRemote("Mousi9ti_custom_chords_v1", '[{"id":"old"}]', 1, false);
+    storage.setItem("Mousi9ti_instrument_migration_default_v1", "guitar");
+
+    restoreAppBackup({
+      app: "Mousi9ti",
+      formatVersion: 1,
+      exportedAt: "2026-10-30",
+      storage: { Mousi9ti_custom_chords_v1: '[{"id":"new"}]' },
+    }, ["chords"]);
+
+    assert.equal(appStorage.getItem("mous9iti_tasks"), '[{"id":"task","instrument":"guitar"}]');
+    assert.deepEqual(appStorage.getPendingOperations().map(({ recordId, value }) => ({ recordId, value })), [
+      { recordId: "Mousi9ti_custom_chords_v1", value: '[{"id":"new"}]' },
+    ]);
+  } finally {
+    appStorage.activateGuestWorkspace();
+  }
+});
+
+it("exports the selected account's data without including other account or guest collections", () => {
+  appStorage.setItem("mous9iti_tasks", "guest");
+  appStorage.activateAccountWorkspace("other-account", true);
+  appStorage.applyRemote("mous9iti_tasks", "other account", 1, false);
+  appStorage.activateAccountWorkspace("backup-account", true);
+  try {
+    appStorage.applyRemote("mous9iti_tasks", "selected account", 1, false);
+    assert.deepEqual(createAppBackup().storage, { mous9iti_tasks: "selected account" });
+  } finally {
+    appStorage.activateGuestWorkspace();
+  }
+});
+
+it("queues chord selection deletion and notifies the view", () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const events: string[] = [];
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { localStorage: storage, dispatchEvent: (event: Event) => events.push(event.type) },
+  });
+  try {
+    appStorage.activateAccountWorkspace("chord-test", true);
+    appStorage.applyRemote("Mousi9ti_chord_selections_v1", '[{"id":"chord"}]', 1, false);
+    clearSavedChordSelections();
+    assert.equal(appStorage.getItem("Mousi9ti_chord_selections_v1"), null);
+    assert.equal(appStorage.getPendingOperations()[0].value, null);
+    assert.ok(events.includes("mousi9ti-chord-selections-changed"));
+  } finally {
+    appStorage.activateGuestWorkspace();
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+it("queues removed and changed collections but not unchanged ones for a full import", () => {
+  appStorage.activateAccountWorkspace("full-import-test", true);
+  try {
+    appStorage.applyRemote("mous9iti_tasks", '[{"id":"task","instrument":"guitar"}]', 1, false);
+    appStorage.applyRemote("Mousi9ti_custom_chords_v1", '[{"id":"old"}]', 1, false);
+    appStorage.applyRemote("Mousi9ti_saved_progressions", '[{"id":"removed"}]', 1, false);
+
+    restoreAppBackup({
+      app: "Mousi9ti",
+      formatVersion: 1,
+      exportedAt: "2026-10-30",
+      storage: {
+        Mousi9ti_instrument_migration_default_v1: "guitar",
+        mous9iti_tasks: '[{"id":"task","instrument":"guitar"}]',
+        Mousi9ti_custom_chords_v1: '[{"id":"new"}]',
+      },
+    });
+
+    const operations = appStorage.getPendingOperations();
+    assert.deepEqual(new Map(operations.map(({ recordId, value }) => [recordId, value])), new Map([
+      ["Mousi9ti_saved_progressions", null],
+      ["Mousi9ti_custom_chords_v1", '[{"id":"new"}]'],
+    ]));
+  } finally {
+    appStorage.activateGuestWorkspace();
+  }
 });
 
 it("keeps conflicting valid task copies and uses consistent daily-task precedence", () => {

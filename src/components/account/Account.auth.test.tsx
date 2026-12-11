@@ -9,7 +9,10 @@ import { AccountPanel } from "./AccountPanel";
 import { AccountAccess } from "./AccountAccess";
 import { Navigation } from "../Navigation";
 import { AccountAuthPage } from "../../pages/AccountAuthPage";
-import { appStorage } from "../../lib/localFirstStorage";
+import { appStorage, type SyncableStorageKey } from "../../lib/localFirstStorage";
+import type { RemoteSyncRecord } from "../../lib/syncEngine";
+import { getFunctionName, type FunctionArgs } from "convex/server";
+import { api } from "../../../convex/_generated/api";
 
 const sdk = vi.hoisted(() => ({
   auth: { isLoading: false, isAuthenticated: false },
@@ -158,6 +161,67 @@ async function submitEmailForm() {
   const form = container.querySelector("form");
   expect(form).toBeDefined();
   await act(async () => form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+}
+
+function button(label: string) {
+  return Array.from(container.querySelectorAll("button")).find(
+    (element) => element.textContent?.trim() === label,
+  );
+}
+
+function optionButton(title: string) {
+  return Array.from(container.querySelectorAll("button")).find(
+    (element) => element.querySelector("strong")?.textContent?.trim() === title,
+  );
+}
+
+async function clickOption(title: string) {
+  const option = optionButton(title);
+  expect(option, `Missing option: ${title}`).toBeDefined();
+  await act(async () => option!.click());
+}
+
+function syncCalls() {
+  return sdk.query.mock.calls.map(([reference]) => getFunctionName(reference as never));
+}
+
+function remoteRecord(recordId: SyncableStorageKey, value: string | null, sequence = 1, revision = 1): RemoteSyncRecord {
+  return { recordId, revision, sequence, value, deleted: value === null, operationId: `remote-${recordId}`, updatedAt: sequence };
+}
+
+function mockAccount({ newAccount = false, acceptSetup = true, records = [] as RemoteSyncRecord[] } = {}) {
+  const state = { records, newAccount, beforeCommit: undefined as (() => Promise<void> | void) | undefined };
+  const receipts = new Set<string>();
+  const snapshot = () => ({ records: state.records, cursor: Math.max(0, ...state.records.map((record) => record.sequence)) });
+  sdk.query.mockImplementation(async (reference: unknown, args: { afterSequence?: number }) => {
+    switch (getFunctionName(reference as never)) {
+      case "sync:setupStatus":
+        return { newAccount: state.newAccount, hasRecords: state.records.length > 0, hasData: state.records.some((record) => !record.deleted) };
+      case "sync:commitSetup": {
+        await state.beforeCommit?.();
+        const request = args as FunctionArgs<typeof api.sync.commitSetup>;
+        if (receipts.has(request.setupId)) return { ...snapshot(), applied: true };
+        if (!acceptSetup || (request.newAccount && (!state.newAccount || state.records.length)) ||
+          request.expectedRevisions.length !== state.records.length ||
+          state.records.some((record) => !request.expectedRevisions.some((expected) => expected.recordId === record.recordId && expected.revision === record.revision))) {
+          return { ...snapshot(), applied: false };
+        }
+        for (const { recordId, value } of request.changes) {
+          const previous = state.records.find((record) => record.recordId === recordId);
+          const next = remoteRecord(recordId, value, snapshot().cursor + 1, (previous?.revision ?? 0) + 1);
+          state.records = [...state.records.filter((record) => record.recordId !== recordId), next];
+        }
+        receipts.add(request.setupId);
+        state.newAccount = false;
+        return { ...snapshot(), applied: true };
+      }
+      case "sync:page":
+        return { records: state.records.filter((record) => record.sequence > (args.afterSequence ?? 0)), nextSequence: snapshot().cursor, hasMore: false };
+      default:
+        return { collections: [], hasMore: false, records: [], nextSequence: 0, hasConflicts: false };
+    }
+  });
+  return state;
 }
 
 function preserved() {
@@ -600,7 +664,7 @@ describe("optional accounts keep the workspace local", () => {
     preserved();
   });
 
-  it("checks identity server-side and never sends local content", async () => {
+  it("checks identity server-side and asks before syncing when this device already has data", async () => {
     sdk.auth = { isLoading: false, isAuthenticated: true };
     await render();
     expect(container.textContent).toContain("Signed in as a@example.com");
@@ -608,68 +672,333 @@ describe("optional accounts keep the workspace local", () => {
       sdk.verify.mock.calls.every((call) => JSON.stringify(call[1]) === "{}"),
     ).toBe(true);
     expect(sdk.actions.signIn).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
-      "Cloud synchronization is not enabled",
-    );
-    preserved();
-  });
-
-  it("does not start sync or query remote data merely because the user signed in", async () => {
-    sdk.auth = { isLoading: false, isAuthenticated: true };
-    await render();
-    expect(container.textContent).toContain("Signed in as a@example.com");
-    expect(container.textContent).toContain("Review sync setup");
-    expect(sdk.query).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Set up sync on this device");
+    expect(container.textContent).toContain("Your account has no saved practice data.");
+    expect(syncCalls()).toEqual(["sync:setupStatus"]);
     expect(appStorage.activeOwnerId).toBeNull();
     preserved();
   });
 
-  it("keeps guest data intact when the user explicitly selects the account workspace", async () => {
+  it("downloads the account automatically on a device with no saved data", async () => {
+    const remoteSettings = '{"theme":"light","defaultInstrument":"piano"}';
+    localStorage.clear();
+    mockAccount({ records: [remoteRecord("Mousi9ti_settings_v1", remoteSettings)] });
     sdk.auth = { isLoading: false, isAuthenticated: true };
     await render();
-    await click("Review sync setup");
-    expect(sdk.query).toHaveBeenCalledOnce();
-    expect(container.textContent).toContain("This device has 2 saved collections");
-    await click("Keep device data separate");
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(syncCalls()).not.toContain("sync:commitSetup");
     expect(appStorage.activeOwnerId).toBe("user-a");
+    expect(appStorage.isSyncEnabled).toBe(true);
+    expect(appStorage.getItem("Mousi9ti_settings_v1")).toBe(remoteSettings);
     expect(appStorage.getPendingOperations()).toEqual([]);
+    expect(container.textContent).toContain("Sync is on. This device now shows your account's data.");
+    expect(localStorage.getItem("mous9iti_tasks")).toBeNull();
+  });
+
+  it("asks before replacing generated defaults on an existing account", async () => {
+    localStorage.clear();
+    localStorage.setItem("mous9iti_tasks", "[]");
+    localStorage.setItem("Mousi9ti_chord_selections_v1", '[{"root":"C","type":"major"},{"root":"G","type":"major"},{"root":"A","type":"minor"}]');
+    mockAccount({ records: [remoteRecord("mous9iti_tasks", '[{"id":"online"}]')] });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Set up sync on this device");
+    expect(appStorage.activeOwnerId).toBeNull();
+    expect(syncCalls()).toEqual(["sync:setupStatus"]);
+    expect(localStorage.getItem("mous9iti_tasks")).toBe("[]");
+  });
+
+  it("copies this device's data to a brand-new account and keeps the guest copy", async () => {
+    mockAccount({ newAccount: true });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    expect(syncCalls()).toEqual(["sync:setupStatus", "sync:commitSetup"]);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(appStorage.activeOwnerId).toBe("user-a");
+    expect(appStorage.isSyncEnabled).toBe(true);
+    expect(appStorage.getPendingOperations()).toEqual([]);
+    expect(appStorage.getRevision("mous9iti_tasks")).toBe(1);
+    expect(appStorage.getItem("mous9iti_tasks")).toBe(original);
+    expect(appStorage.getLatestMigrationRecovery("user-a")?.guest.mous9iti_tasks).toBe(original);
+    expect(container.textContent).toContain("saved to your new account");
     preserved();
   });
 
-  it("loads a populated remote baseline into the account cache before switching views", async () => {
-    const remoteSettings = '{"theme":"light","defaultInstrument":"piano"}';
-    sdk.query.mockImplementation(async (_reference, args) => {
-      if ("afterSequence" in args) {
-        return args.afterSequence === 0
-          ? { records: [{ recordId: "Mousi9ti_settings_v1", revision: 1, sequence: 1, value: remoteSettings, deleted: false, operationId: "remote-settings", updatedAt: 1 }], nextSequence: 1, hasMore: false }
-          : { records: [], nextSequence: 1, hasMore: false };
-      }
-      return {
-        collections: [{ recordId: "Mousi9ti_settings_v1", revision: 1, deleted: false, bytes: remoteSettings.length }],
-        hasMore: false,
-        hasConflicts: false,
-      };
-    });
-    sdk.verify.mockResolvedValue({ ownerId: "user-a", name: "Account A", email: "a@example.com" });
-    sdk.actions.signIn.mockResolvedValue({ signingIn: false });
-    sdk.actions.signOut.mockResolvedValue(undefined);
-    sdk.query.mockClear();
+  it("asks instead of uploading when another device already set up the new account", async () => {
+    mockAccount({ newAccount: true, acceptSetup: false });
     sdk.auth = { isLoading: false, isAuthenticated: true };
     await render();
-    await click("Review sync setup");
-    await click("Keep device data separate");
+    expect(syncCalls()).toEqual(["sync:setupStatus", "sync:commitSetup"]);
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Set up sync on this device");
+    expect(appStorage.activeOwnerId).toBeNull();
+    expect(appStorage.getPendingOperationsForOwner("user-a")).toEqual([]);
+    preserved();
+  });
+
+  it("switches to the account's data when chosen and keeps this device's data separately", async () => {
+    const remoteSettings = '{"theme":"light","defaultInstrument":"piano"}';
+    mockAccount({ records: [remoteRecord("Mousi9ti_settings_v1", remoteSettings)] });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    expect(container.textContent).toContain("your account already has saved data");
+    expect(syncCalls()).toEqual(["sync:setupStatus"]);
+
+    await clickOption("Use my account's data");
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(appStorage.activeOwnerId).toBe("user-a");
+    expect(appStorage.isSyncEnabled).toBe(true);
+    expect(appStorage.getDeviceSyncSetup("user-a")).toBe("complete");
     expect(appStorage.getItem("Mousi9ti_settings_v1")).toBe(remoteSettings);
     expect(appStorage.getPendingOperations()).toEqual([]);
-    expect(localStorage.getItem("Mousi9ti_settings_v1")).toBe('{"theme":"dark","defaultInstrument":"guitar"}');
-    expect(localStorage.getItem("mous9iti_tasks")).toBe(original);
+    expect(container.textContent).toContain("is kept separately and was not uploaded");
+    expect(container.textContent).toContain("Merge this device's data");
+    preserved();
+  });
+
+  it("merges with a choice for each conflict and uploads only what changed", async () => {
+    const remoteSettings = '{"theme":"light","defaultInstrument":"guitar"}';
+    const remoteTasks = '[{"id":"remote-task","text":"Account practice","completed":false}]';
+    mockAccount({
+      records: [
+        remoteRecord("Mousi9ti_settings_v1", remoteSettings, 1),
+        remoteRecord("mous9iti_tasks", remoteTasks, 2),
+        remoteRecord("Mousi9ti_sessions_v1", '[{"id":"remote-session"}]', 3),
+      ],
+    });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    await clickOption("Merge this device's data into my account");
+    expect(container.textContent).toContain("1 conflict · 1 still need a choice");
+    expect(container.textContent).toContain("Practice tasks");
+    expect(button("Merge and turn on sync")?.disabled).toBe(true);
+    expect(appStorage.activeOwnerId).toBeNull();
+
+    await act(async () => {
+      container.querySelector<HTMLInputElement>('input[type="radio"][value="device"]')!.click();
+    });
+    expect(button("Merge and turn on sync")?.disabled).toBe(false);
+    await click("Merge and turn on sync");
+
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(appStorage.activeOwnerId).toBe("user-a");
+    expect(appStorage.isSyncEnabled).toBe(true);
+    expect(JSON.parse(appStorage.getItem("Mousi9ti_settings_v1")!).theme).toBe("dark");
+    expect(JSON.parse(appStorage.getItem("mous9iti_tasks")!).map((task: { id: string }) => task.id).sort())
+      .toEqual(["legacy-task", "remote-task"]);
+    expect(appStorage.getItem("Mousi9ti_sessions_v1")).toBe('[{"id":"remote-session"}]');
+    expect(appStorage.getPendingOperations()).toEqual([]);
+    const request = sdk.query.mock.calls.find(([reference]) => getFunctionName(reference) === "sync:commitSetup")![1];
+    expect(request.changes.map(({ recordId }: { recordId: string }) => recordId).sort())
+      .toEqual(["Mousi9ti_settings_v1", "mous9iti_tasks"]);
+    expect(request.expectedRevisions).toEqual([
+      { recordId: "Mousi9ti_settings_v1", revision: 1 },
+      { recordId: "mous9iti_tasks", revision: 1 },
+      { recordId: "Mousi9ti_sessions_v1", revision: 1 },
+    ]);
+    expect(appStorage.getLatestMigrationRecovery("user-a")?.account.Mousi9ti_settings_v1).toBe(remoteSettings);
+    expect(container.textContent).toContain("Merged this device's data into 2 collections");
+    preserved();
+  });
+
+  it("postpones setup for the tab and remembers a choice to keep this device's data separate", async () => {
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    await click("Not now");
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain("Sync is not set up on this device yet.");
+    await render();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    await click("Keep this device's data separate");
+    expect(appStorage.getDeviceSyncSetup("user-a")).toBe("guest");
+    sessionStorage.clear();
+    sdk.query.mockClear();
+    await render();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain("This device shows its own data, kept separate from your account.");
+    expect(syncCalls()).toEqual([]);
+
+    await click("Set up sync on this device");
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Set up sync on this device");
+    expect(appStorage.activeOwnerId).toBeNull();
+    preserved();
+  });
+
+  it.each(["setup", "guest-merge"] as const)("reopens %s review with cleared choices when another device writes during the commit request", async (mode) => {
+    const remote = mockAccount({ records: [remoteRecord("Mousi9ti_settings_v1", '{"theme":"light","defaultInstrument":"guitar"}')] });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    if (mode === "guest-merge") {
+      await clickOption("Use my account's data");
+      await click("Merge this device's data");
+    } else {
+      await clickOption("Merge this device's data into my account");
+    }
+    await click("Use this device's version for all");
+    const applyLabel = mode === "setup" ? "Merge and turn on sync" : "Merge";
+    remote.beforeCommit = () => {
+      remote.records = [remoteRecord("Mousi9ti_settings_v1", '{"theme":"system","defaultInstrument":"piano"}', 2, 2)];
+    };
+    await click(applyLabel);
+    expect(container.textContent).toContain("Nothing was merged; check the updated list.");
+    expect(container.textContent).toContain("2 conflicts · 2 still need a choice");
+    expect(button(applyLabel)?.disabled).toBe(true);
+    expect(container.querySelectorAll('input[type="radio"]:checked')).toHaveLength(0);
+    expect(appStorage.getPendingOperationsForOwner("user-a")).toEqual([]);
+    expect(appStorage.activeOwnerId).toBe(mode === "setup" ? null : "user-a");
+    expect(remote.records[0].value).toBe('{"theme":"system","defaultInstrument":"piano"}');
+    preserved();
+
+    remote.beforeCommit = undefined;
+    await click("Use account version for all");
+    await click(applyLabel);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(appStorage.getItem("Mousi9ti_settings_v1")).toBe('{"theme":"system","defaultInstrument":"piano"}');
+    expect(appStorage.getItem("mous9iti_tasks")).toBe(original);
+    expect(appStorage.getPendingOperations()).toEqual([]);
+    expect(syncCalls()).not.toContain("sync:applyOperation");
+  });
+
+  it("keeps the original and recovery copy after an uncertain upload and retries without queuing a blind overwrite", async () => {
+    const remote = mockAccount({ newAccount: true });
+    remote.beforeCommit = () => { throw new Error("Connection lost"); };
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    expect(container.textContent).toContain("Could not confirm the upload");
+    expect(appStorage.activeOwnerId).toBeNull();
+    expect(appStorage.getPendingOperationsForOwner("user-a")).toEqual([]);
+    expect(appStorage.getLatestMigrationRecovery("user-a")?.guest.mous9iti_tasks).toBe(original);
+    preserved();
+    remote.beforeCommit = undefined;
+    await click("Try again");
+    expect(appStorage.isSyncEnabled).toBe(true);
+    expect(appStorage.getItem("mous9iti_tasks")).toBe(original);
+    expect(appStorage.getPendingOperations()).toEqual([]);
+  });
+
+  it("does not install a late setup response after signing out", async () => {
+    const remote = mockAccount({ newAccount: true });
+    let complete!: () => void;
+    remote.beforeCommit = () => new Promise<void>((resolve) => { complete = resolve; });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    sdk.actions.signOut.mockImplementation(async () => {
+      sdk.auth = { isLoading: false, isAuthenticated: false };
+    });
+    await render();
+    expect(syncCalls()).toContain("sync:commitSetup");
+    await click("Sign out");
+    await act(async () => complete());
+    expect(appStorage.activeOwnerId).toBeNull();
+    expect(appStorage.getPendingOperationsForOwner("user-a")).toEqual([]);
+    expect(container.textContent).not.toContain("Sync is on");
+    preserved();
+  });
+
+  it("stops before uploading if a recovery copy cannot be saved", async () => {
+    mockAccount({ newAccount: true });
+    vi.spyOn(appStorage, "saveMigrationRecovery").mockImplementationOnce(() => { throw new Error("Quota exceeded"); });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    expect(container.textContent).toContain("Sync setup could not finish");
+    expect(syncCalls()).not.toContain("sync:commitSetup");
+    expect(appStorage.activeOwnerId).toBeNull();
+    expect(appStorage.getPendingOperationsForOwner("user-a")).toEqual([]);
+    preserved();
+  });
+
+  it("recovers safely when the server saved setup but installing its local cache fails", async () => {
+    const remote = mockAccount({ newAccount: true });
+    vi.spyOn(appStorage, "applyRemote").mockImplementationOnce(() => { throw new Error("Quota exceeded"); });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    expect(container.textContent).toContain("Sync setup could not finish");
+    expect(appStorage.isSyncEnabled).toBe(false);
+    expect(appStorage.getPendingOperationsForOwner("user-a")).toEqual([]);
+    expect(appStorage.getLatestMigrationRecovery("user-a")?.guest.mous9iti_tasks).toBe(original);
+    expect(remote.records.find((record) => record.recordId === "mous9iti_tasks")?.value).toBe(original);
+    preserved();
+    await click("Try again");
+    await clickOption("Use my account's data");
+    expect(appStorage.isSyncEnabled).toBe(true);
+    expect(appStorage.getItem("mous9iti_tasks")).toBe(original);
+    expect(appStorage.getPendingOperations()).toEqual([]);
+  });
+
+  it("preserves account edits made locally while a manual merge is being committed", async () => {
+    const remote = mockAccount({ records: [remoteRecord("mous9iti_tasks", '[{"id":"online"}]')] });
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    await clickOption("Use my account's data");
+    await click("Merge this device's data");
+    remote.beforeCommit = () => { appStorage.setItem("mous9iti_tasks", '[{"id":"local-during-commit"}]'); };
+    await click("Merge");
+    expect(appStorage.getItem("mous9iti_tasks")).toBe('[{"id":"local-during-commit"}]');
+    expect(appStorage.getPendingOperations()).toEqual([expect.objectContaining({
+      recordId: "mous9iti_tasks", value: '[{"id":"local-during-commit"}]',
+    })]);
+    expect(JSON.parse(remote.records.find((record) => record.recordId === "mous9iti_tasks")!.value!))
+      .toEqual(expect.arrayContaining([{ id: "online" }, { id: "legacy-task", text: "Private local practice", completed: false }]));
+    preserved();
+  });
+
+  it("keeps edits made to guest data during the initial upload and asks to review them", async () => {
+    const remote = mockAccount({ newAccount: true });
+    remote.beforeCommit = () => { localStorage.setItem("mous9iti_tasks", '[{"id":"edited-during-upload"}]'); };
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Review merge");
+    expect(container.textContent).toContain("this device changed while it was being saved");
+    expect(appStorage.activeOwnerId).toBeNull();
+    expect(localStorage.getItem("mous9iti_tasks")).toBe('[{"id":"edited-during-upload"}]');
+    expect(remote.records.find((record) => record.recordId === "mous9iti_tasks")?.value).toBe(original);
+    expect(appStorage.getPendingOperationsForOwner("user-a")).toEqual([]);
+  });
+
+  it("does not upload a manual merge while paused or while account edits are unsent", async () => {
+    mockAccount();
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    await render();
+    await clickOption("Use my account's data");
+    await click("Pause sync");
+    await click("Merge this device's data");
+    expect(container.textContent).toContain("Reconnect and resume sync before merging");
+    expect(appStorage.isSyncEnabled).toBe(false);
+    expect(syncCalls()).not.toContain("sync:commitSetup");
+    await click("Resume sync");
+    appStorage.setItem("mous9iti_tasks", '[{"id":"unsent"}]');
+    await click("Merge this device's data");
+    expect(container.textContent).toContain("Wait for this account's unsent changes to sync");
+    expect(appStorage.getItem("mous9iti_tasks")).toBe('[{"id":"unsent"}]');
+    expect(syncCalls()).not.toContain("sync:commitSetup");
+  });
+
+  it("keeps a pause after signing out and back in", async () => {
+    localStorage.clear();
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    sdk.actions.signOut.mockImplementation(async () => {
+      sdk.auth = { isLoading: false, isAuthenticated: false };
+    });
+    await render();
+    expect(appStorage.isSyncEnabled).toBe(true);
+    await click("Pause sync");
+    expect(appStorage.isSyncEnabled).toBe(false);
+    await click("Sign out");
+    await render();
+
+    sdk.auth = { isLoading: false, isAuthenticated: true };
+    sdk.query.mockClear();
+    await render();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(appStorage.activeOwnerId).toBe("user-a");
+    expect(appStorage.isSyncEnabled).toBe(false);
+    expect(container.textContent).toContain("Resume sync");
+    expect(syncCalls()).toEqual([]);
   });
 
   it("hides account A's cache during auth re-initialization and never opens it for account B", async () => {
     sdk.auth = { isLoading: false, isAuthenticated: true };
     await render();
-    await click("Review sync setup");
-    await click("Keep device data separate");
+    await clickOption("Use my account's data");
     expect(appStorage.activeOwnerId).toBe("user-a");
     appStorage.setItem("mous9iti_tasks", '[{"id":"private-a"}]');
 
@@ -687,35 +1016,24 @@ describe("optional accounts keep the workspace local", () => {
     preserved();
   });
 
-  it("requires separate migration confirmation and keeps the original guest copy", async () => {
-    sdk.auth = { isLoading: false, isAuthenticated: true };
-    await render();
-    await click("Review sync setup");
-    await click("Preview device-data upload");
-    expect(container.textContent).toContain("Confirm separate device-data upload");
-    expect(appStorage.activeOwnerId).toBeNull();
-    await click("Confirm upload of listed collections");
-    expect(appStorage.activeOwnerId).toBe("user-a");
-    expect(appStorage.getPendingOperations()).toHaveLength(2);
-    expect(appStorage.getItem("mous9iti_tasks")).toBe(original);
-    expect(localStorage.getItem("mous9iti_tasks")).toBe(original);
-  });
-
-  it("blocks migration instead of overwriting an overlapping account-local cache", async () => {
+  it("never replaces unsent account changes and disables merging until they are sent", async () => {
     appStorage.selectVerifiedAccountWorkspace("user-a", false);
     appStorage.setItem("mous9iti_tasks", '[{"id":"existing-account-cache"}]');
     const accountValue = appStorage.getItem("mous9iti_tasks");
     const accountQueue = appStorage.getPendingOperations();
-    appStorage.activateGuestWorkspace();
+    appStorage.clearSelectedAccountWorkspace();
     sdk.auth = { isLoading: false, isAuthenticated: true };
     await render();
-    await click("Review guest-data migration");
-    expect(container.textContent).toContain("Migration is paused to protect existing account-local collections");
-    expect(Array.from(container.querySelectorAll("button")).some(button => button.textContent?.trim() === "Confirm device-data upload")).toBe(false);
-    expect(localStorage.getItem("mous9iti_tasks")).toBe(original);
-    appStorage.activateAccountWorkspace("user-a", false);
+    await click("Set up sync on this device");
+    expect(container.textContent).toContain("This device has 1 unsent change saved earlier for this account.");
+    expect(optionButton("Merge this device's data into my account")?.disabled).toBe(true);
+
+    await clickOption("Use my account's data");
+    expect(syncCalls()).not.toContain("sync:page");
+    expect(appStorage.activeOwnerId).toBe("user-a");
     expect(appStorage.getItem("mous9iti_tasks")).toBe(accountValue);
     expect(appStorage.getPendingOperations()).toEqual(accountQueue);
+    expect(localStorage.getItem("mous9iti_tasks")).toBe(original);
   });
 
   it("does not trust authenticated client state when the backend rejects the session", async () => {
@@ -770,7 +1088,7 @@ describe("optional accounts keep the workspace local", () => {
     expect(appStorage.getItem("mous9iti_tasks")).toBe('[{"id":"offline-account-task"}]');
     expect(sdk.query).not.toHaveBeenCalled();
     expect(sdk.verify).not.toHaveBeenCalled();
-    await click("Return to this device's guest data");
+    await click("Stop syncing and show this device's own data");
     expect(appStorage.activeOwnerId).toBeNull();
     expect(appStorage.getItem("mous9iti_tasks")).toBe(original);
     preserved();

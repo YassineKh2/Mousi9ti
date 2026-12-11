@@ -9,17 +9,35 @@ import React, {
 } from "react";
 import { X } from "lucide-react";
 import { getAccountConfiguration } from "../lib/authConfig";
+import type { DeviceSyncSetup } from "../lib/localFirstStorage";
 import type { SyncStatus } from "../lib/syncEngine";
+import type { MergeChoices, MergeConflict } from "../lib/syncMerge";
 
 export type AccountStatus =
   "guest" | "initializing" | "authenticated" | "unavailable";
-export interface SyncPreview {
-  localCollections: { key: string; entries: number; bytes: number }[];
-  localBytes: number;
-  remoteCollections: { key: string; revision: number; deleted: boolean; bytes: number }[];
-  remoteHasMore: boolean;
-  accountWorkspaceCollections: { key: string; entries: number; bytes: number }[];
-  accountWorkspacePending: number;
+export interface SyncSetupView {
+  ownerId: string;
+  /** "setup": first sync on this device. "guest-merge": add guest data to an account already in use here. */
+  mode: "setup" | "guest-merge";
+  stage: "checking" | "choice" | "merge-review" | "postponed" | "failed";
+  remoteHasData?: boolean;
+  unsentAccountChanges?: number;
+  planId?: string;
+  conflicts?: MergeConflict[];
+  /** Collections that change even if every conflict keeps the account version. */
+  combinedCollections?: string[];
+  planNotice?: string;
+  error?: string;
+  chooseAccountData?: () => Promise<void>;
+  prepareMerge?: () => Promise<void>;
+  applyMerge?: (choices: MergeChoices) => Promise<void>;
+  backToChoice?: () => void;
+  postpone?: () => void;
+  close?: () => void;
+}
+export interface SyncNotice {
+  id: string;
+  message: string;
 }
 export interface SyncConflictSummary {
   id: string;
@@ -53,17 +71,21 @@ export interface AccountState {
   syncError?: string;
   pendingCount?: number;
   lastSyncedAt?: number | null;
-  previewSync?: () => Promise<SyncPreview>;
-  startSync?: (migrateDeviceData: boolean) => Promise<void>;
+  /** This device's sync setup for the signed-in account: null means not set up yet. */
+  deviceSyncSetup?: DeviceSyncSetup | null;
+  syncSetup?: SyncSetupView;
+  syncNotice?: SyncNotice;
+  hasGuestData?: boolean;
+  startSyncSetup?: () => void;
+  keepDeviceDataSeparate?: () => void;
+  mergeGuestData?: () => Promise<void>;
   pauseSync?: () => void;
   resumeSync?: () => Promise<void>;
-  resumeSavedWorkspace?: () => Promise<void>;
   switchToGuestWorkspace?: () => void;
   loadConflicts?: () => Promise<SyncConflictSummary[]>;
   restoreConflict?: (conflict: SyncConflictSummary) => Promise<void>;
   hasMigrationRecovery?: boolean;
   downloadMigrationRecovery?: () => void;
-  requiresWorkspaceSwitchConfirmation?: boolean;
 }
 
 const unavailable: AccountState = {
@@ -74,6 +96,9 @@ const AccountContext = createContext<AccountState>(unavailable);
 export const useAccount = () => useContext(AccountContext);
 const AccountRuntime = lazy(
   () => import("../components/account/AccountRuntime"),
+);
+const SyncSetupDialog = lazy(
+  () => import("../components/account/SyncSetupDialog"),
 );
 
 class AccountErrorBoundary extends Component<
@@ -111,6 +136,7 @@ export function OptionalAccounts({ children }: { children: React.ReactNode }) {
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [storageError, setStorageError] = useState<string>();
   const [dismissedSyncError, setDismissedSyncError] = useState<string>();
+  const [dismissedSyncNotice, setDismissedSyncNotice] = useState<string>();
   const retry = () => {
     setAccount({ status: "initializing" });
     setConnectionVersion((version) => version + 1);
@@ -181,6 +207,24 @@ export function OptionalAccounts({ children }: { children: React.ReactNode }) {
             <X size={16} aria-hidden="true" />
           </button>
         </div>
+      )}
+      {account.syncNotice && account.syncNotice.id !== dismissedSyncNotice && (
+        <div role="status" aria-live="polite" className="fixed inset-x-4 top-4 z-100 mx-auto flex max-w-xl items-start justify-between gap-4 rounded border border-primary/40 bg-surface-container-high p-4 text-sm text-on-surface shadow-xl">
+          <span>{account.syncNotice.message}</span>
+          <button
+            type="button"
+            aria-label="Dismiss sync message"
+            className="shrink-0 rounded p-1 text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"
+            onClick={() => setDismissedSyncNotice(account.syncNotice?.id)}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {account.syncSetup && (account.syncSetup.stage === "choice" || account.syncSetup.stage === "merge-review") && (
+        <Suspense fallback={null}>
+          <SyncSetupDialog setup={account.syncSetup} email={account.identity?.email ?? null} />
+        </Suspense>
       )}
       {configuration.enabled && (
         <AccountErrorBoundary key={connectionVersion} onFailure={setAccount}>

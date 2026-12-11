@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { action, env, internalMutation, mutation } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { consumeNewAccountMarker } from "./lib/newAccountSetup";
 import { enforceSyncRateLimit } from "./lib/rateLimit";
 import { requireAccount } from "./lib/requireAccount";
 
@@ -126,6 +127,11 @@ export const processDeletion = internalMutation({
       for (const row of receipts) await ctx.db.delete("syncOperationReceipts", row._id);
       await next(); return null;
     }
+    const setups = await ctx.db.query("syncSetupReceipts").withIndex("by_ownerId_and_setupId", (q) => q.eq("ownerId", userId)).take(100);
+    if (setups.length) {
+      for (const row of setups) await ctx.db.delete("syncSetupReceipts", row._id);
+      await next(); return null;
+    }
     const session = await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId)).first();
     if (session) {
       const tokens = await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", session._id)).take(100);
@@ -152,6 +158,7 @@ export const processDeletion = internalMutation({
     const limits = await ctx.db.query("syncRateLimits").withIndex("by_ownerId_and_kind", (q) => q.eq("ownerId", userId)).collect();
     const pending = await ctx.db.query("pendingEmailVerification").withIndex("by_userId", (q) => q.eq("userId", userId)).collect();
     const challenges = await ctx.db.query("accountDeletionChallenges").withIndex("by_userId", (q) => q.eq("userId", userId)).collect();
+    await consumeNewAccountMarker(ctx, userId);
     const user = await ctx.db.get("users", userId);
     if (user?.email) {
       const usersWithEmail = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", user.email)).take(2);

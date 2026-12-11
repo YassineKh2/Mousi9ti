@@ -1,5 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { consumeNewAccountMarker } from "./lib/newAccountSetup";
 import { enforceSyncRateLimit } from "./lib/rateLimit";
 import { requireAccount } from "./lib/requireAccount";
 
@@ -47,6 +49,108 @@ export const status = mutation({
       .withIndex("by_ownerId_and_archivedAt", (q) => q.eq("ownerId", ownerId))
       .take(1);
     return { configured: true, hasRecords: records.length > 0, hasMore: records.length > 100, hasConflicts: conflicts.length > 0 };
+  },
+});
+
+export const setupStatus = mutation({
+  args: { expectedOwnerId: v.id("users") },
+  returns: v.object({ newAccount: v.boolean(), hasRecords: v.boolean(), hasData: v.boolean() }),
+  handler: async (ctx, args) => {
+    const { ownerId } = await requireAccount(ctx);
+    if (ownerId !== args.expectedOwnerId) throw new ConvexError("Account changed; retry with the active account");
+    await enforceSyncRateLimit(ctx, ownerId, "read");
+    const marker = await ctx.db.query("newAccountSyncSetup")
+      .withIndex("by_userId", (q) => q.eq("userId", ownerId))
+      .first();
+    // At most one record exists per collection, so this read is bounded.
+    const records = await ctx.db.query("syncRecords")
+      .withIndex("by_ownerId_and_recordId", (q) => q.eq("ownerId", ownerId))
+      .take(32);
+    return {
+      newAccount: marker !== null && records.length === 0,
+      hasRecords: records.length > 0,
+      hasData: records.some((record) => !record.deleted),
+    };
+  },
+});
+
+function publicRecord({ recordId, revision, sequence, value, deleted, operationId, updatedAt }: Omit<Doc<"syncRecords">, "_id" | "_creationTime">) {
+  return { recordId, revision, sequence, value, deleted, operationId, updatedAt };
+}
+
+/** Checks the entire reviewed snapshot and commits all setup changes in one transaction. */
+export const commitSetup = mutation({
+  args: {
+    expectedOwnerId: v.id("users"),
+    setupId: v.string(),
+    newAccount: v.boolean(),
+    expectedRevisions: v.array(v.object({ recordId: syncRecordId, revision: v.number() })),
+    changes: v.array(v.object({ recordId: syncRecordId, value: v.union(v.string(), v.null()) })),
+  },
+  returns: v.object({ applied: v.boolean(), records: v.array(syncRecord), cursor: v.number() }),
+  handler: async (ctx, args) => {
+    const { ownerId } = await requireAccount(ctx);
+    if (ownerId !== args.expectedOwnerId) throw new ConvexError("Account changed; retry with the active account");
+    await enforceSyncRateLimit(ctx, ownerId, "write");
+    if (!args.setupId || args.setupId.length > 128) throw new ConvexError("Invalid setup ID");
+    const expected = new Map(args.expectedRevisions.map(({ recordId, revision }) => [recordId, revision]));
+    if (expected.size !== args.expectedRevisions.length ||
+      args.expectedRevisions.some(({ revision }) => !Number.isSafeInteger(revision) || revision < 1) ||
+      new Set(args.changes.map(({ recordId }) => recordId)).size !== args.changes.length) {
+      throw new ConvexError("Invalid setup snapshot");
+    }
+    for (const { value } of args.changes) {
+      if (value !== null && new TextEncoder().encode(value).byteLength > 700_000) {
+        throw new ConvexError("This local collection is too large to sync as one record");
+      }
+    }
+    if (new TextEncoder().encode(JSON.stringify(args.changes)).byteLength > 2 * 1024 * 1024) {
+      throw new ConvexError("This setup exceeds the 2 MiB upload limit");
+    }
+    const current = await ctx.db.query("syncRecords")
+      .withIndex("by_ownerId_and_recordId", (q) => q.eq("ownerId", ownerId))
+      .collect();
+    const workspace = await ctx.db.query("syncWorkspaces")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId)).unique();
+    let sequence = workspace?.sequence ?? 0;
+    const records = new Map(current.map((record) => [record.recordId, publicRecord(record)]));
+    const snapshot = (applied: boolean) => ({
+      applied, records: [...records.values()].sort((a, b) => a.sequence - b.sequence), cursor: sequence,
+    });
+    const receipt = await ctx.db.query("syncSetupReceipts")
+      .withIndex("by_ownerId_and_setupId", (q) => q.eq("ownerId", ownerId).eq("setupId", args.setupId))
+      .unique();
+    // A lost response must not replay setup over changes accepted since that commit.
+    if (receipt) return snapshot(true);
+    if (current.length !== expected.size ||
+      current.some((record) => expected.get(record.recordId) !== record.revision)) return snapshot(false);
+    if (args.newAccount) {
+      const marker = await ctx.db.query("newAccountSyncSetup")
+        .withIndex("by_userId", (q) => q.eq("userId", ownerId)).first();
+      if (!marker || current.length > 0) return snapshot(false);
+    }
+    await consumeNewAccountMarker(ctx, ownerId);
+    for (const { recordId, value } of args.changes) {
+      const previous = current.find((record) => record.recordId === recordId);
+      if (previous?.value === value) continue;
+      if (previous) {
+        await ctx.db.insert("syncConflicts", {
+          ownerId, recordId, revision: previous.revision, value: previous.value,
+          deleted: previous.deleted, operationId: previous.operationId, archivedAt: Date.now(),
+        });
+      }
+      const record = {
+        ownerId, recordId, value, deleted: value === null, revision: (previous?.revision ?? 0) + 1,
+        sequence: ++sequence, operationId: `setup:${args.setupId}:${recordId}`, updatedAt: Date.now(),
+      };
+      if (previous) await ctx.db.replace("syncRecords", previous._id, record);
+      else await ctx.db.insert("syncRecords", record);
+      records.set(recordId, publicRecord(record));
+    }
+    if (workspace) await ctx.db.patch("syncWorkspaces", workspace._id, { sequence });
+    else await ctx.db.insert("syncWorkspaces", { ownerId, sequence });
+    await ctx.db.insert("syncSetupReceipts", { ownerId, setupId: args.setupId });
+    return snapshot(true);
   },
 });
 
@@ -150,6 +254,7 @@ export const applyOperation = mutation({
       if (receipt.recordId !== args.recordId) throw new ConvexError("Operation ID was reused for another record");
       return { revision: receipt.revision, conflict: receipt.conflict, duplicate: true };
     }
+    await consumeNewAccountMarker(ctx, ownerId);
 
     const current = await ctx.db.query("syncRecords")
       .withIndex("by_ownerId_and_recordId", (q) => q.eq("ownerId", ownerId).eq("recordId", args.recordId))
@@ -247,6 +352,7 @@ export const restoreConflict = mutation({
     if (!archived || archived.ownerId !== ownerId) {
       throw new ConvexError("Archived version is unavailable");
     }
+    await consumeNewAccountMarker(ctx, ownerId);
     const current = await ctx.db.query("syncRecords")
       .withIndex("by_ownerId_and_recordId", (q) => q.eq("ownerId", ownerId).eq("recordId", archived.recordId))
       .unique();

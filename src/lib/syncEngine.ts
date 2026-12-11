@@ -7,7 +7,7 @@ import { getRateLimitMessage } from "./accountErrors";
 
 const REQUEST_TIMEOUT_MS = 20_000;
 
-async function withRequestTimeout<T>(request: Promise<T>): Promise<T> {
+export async function withRequestTimeout<T>(request: Promise<T>): Promise<T> {
   let timer: number | undefined;
   try {
     return await Promise.race([

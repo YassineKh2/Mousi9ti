@@ -21,7 +21,7 @@ it("highlights account creation and practice sync only in the release popup", ()
   assert.match(markup, /Keep your practice in sync/);
   assert.match(markup, /viewBox="0 0 760 200"/);
   assert.doesNotMatch(markup, /More in this update/);
-  assert.doesNotMatch(markup, /Preview, pause, and recover synced data/);
+  assert.doesNotMatch(markup, /Merge, pause, and recover synced data/);
   assert.doesNotMatch(markup, /A louder click and an optional first-beat accent/);
   assert.doesNotMatch(markup, /Custom SoundFont file handling/);
   assert.match(markup, /All patch notes/);

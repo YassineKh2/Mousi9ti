@@ -118,6 +118,20 @@ export function getBackupCategory(key: string): BackupCategory {
   return "settings-layout";
 }
 
+function replaceStorageSnapshot(snapshot: Record<string, string>): void {
+  const keys: string[] = [];
+  for (let index = 0; index < appStorage.length; index += 1) {
+    const key = appStorage.key(index);
+    if (key !== null) keys.push(key);
+  }
+  for (const key of keys) {
+    if (!Object.hasOwn(snapshot, key)) appStorage.removeItem(key);
+  }
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (appStorage.getItem(key) !== value) appStorage.setItem(key, value);
+  }
+}
+
 export function restoreAppBackup(
   backup: AppBackup,
   categories?: BackupCategory[],
@@ -149,17 +163,11 @@ export function restoreAppBackup(
   });
 
   try {
-    appStorage.clear();
-    Object.entries(restored).forEach(([key, value]) =>
-      appStorage.setItem(key, value),
-    );
+    replaceStorageSnapshot(restored);
     migrateInstrumentData();
   } catch (error) {
     try {
-      appStorage.clear();
-      Object.entries(original).forEach(([key, value]) =>
-        appStorage.setItem(key, value),
-      );
+      replaceStorageSnapshot(original);
     } catch {
       throw new Error(
         "Import failed and the original browser data could not be fully restored. Check available storage space.",

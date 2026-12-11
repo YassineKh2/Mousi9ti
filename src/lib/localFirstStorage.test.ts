@@ -196,6 +196,64 @@ it("restores the explicitly selected local workspace after a browser app restart
   assert.equal(restartedApp.getItem("mous9iti_tasks"), '[{"id":"guest"}]');
 });
 
+it("turns sync on by default and keeps a pause for the account on this device", () => {
+  const backing = new MemoryStorage();
+  const store = new LocalFirstStorage(backing);
+  assert.equal(store.getSyncPreference("users:A"), true);
+  store.selectVerifiedAccountWorkspace("users:A", true);
+  store.setSyncEnabled(false);
+  store.suspendSync();
+  store.clearSelectedAccountWorkspace();
+
+  const nextVisit = new LocalFirstStorage(backing);
+  assert.equal(nextVisit.getSyncPreference("users:A"), false);
+  assert.equal(nextVisit.getSyncPreference("users:B"), true);
+});
+
+it("tracks whether each account was set up on this device, including workspaces from before tracking", () => {
+  const backing = new MemoryStorage();
+  const store = new LocalFirstStorage(backing);
+  assert.equal(store.getDeviceSyncSetup("users:A"), null);
+
+  store.selectVerifiedAccountWorkspace("users:A", false);
+  assert.equal(store.getDeviceSyncSetup("users:A"), "complete");
+
+  store.returnToGuestWorkspace();
+  assert.equal(store.activeOwnerId, null);
+  assert.equal(store.getDeviceSyncSetup("users:A"), "guest");
+
+  store.setDeviceSyncSetup("users:A", "complete");
+  assert.equal(new LocalFirstStorage(backing).getDeviceSyncSetup("users:A"), "complete");
+});
+
+it("reads and protects unsent changes of an account that is not shown", () => {
+  const backing = new MemoryStorage();
+  const store = new LocalFirstStorage(backing);
+  store.setItem("mous9iti_tasks", '[{"id":"guest"}]');
+  store.selectVerifiedAccountWorkspace("users:A", false);
+  store.setItem("mous9iti_tasks", '[{"id":"unsent"}]');
+  store.clearSelectedAccountWorkspace();
+
+  assert.equal(store.getPendingOperationsForOwner("users:A").length, 1);
+  assert.equal(store.getPendingOperationsForOwner("users:B").length, 0);
+  assert.throws(() => store.discardUnsyncedAccountCache("users:A"));
+  store.activateAccountWorkspace("users:A", false);
+  assert.equal(store.getItem("mous9iti_tasks"), '[{"id":"unsent"}]');
+});
+
+it("removes a downloaded account copy without unsent changes and keeps guest data", () => {
+  const backing = new MemoryStorage();
+  const store = new LocalFirstStorage(backing);
+  store.setItem("mous9iti_tasks", '[{"id":"guest"}]');
+  store.selectVerifiedAccountWorkspace("users:A", false);
+  store.applyRemote("mous9iti_tasks", '[{"id":"account"}]', 2, false);
+
+  store.discardUnsyncedAccountCache("users:A");
+  assert.equal(store.activeOwnerId, null);
+  assert.equal(store.hasLocalAccountWorkspace("users:A"), false);
+  assert.equal(store.getItem("mous9iti_tasks"), '[{"id":"guest"}]');
+});
+
 function expectPending(store: LocalFirstStorage, recordIds: string[]) {
   assert.deepEqual(store.getPendingOperations().map((operation) => operation.recordId).sort(), recordIds.sort());
 }

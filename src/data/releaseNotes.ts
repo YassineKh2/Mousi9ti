@@ -23,7 +23,7 @@ export const RELEASES: ReleaseNotes[] = [
         category: "new",
         title: "Keep your practice in sync",
         description:
-          "Opt in under Studio Settings > Account to sync sessions, tasks, saved chords, progressions, and preferences across devices. Offline edits wait to sync, and device data stays separate unless you choose to upload it.",
+          "Sign in and sync turns on by default, keeping sessions, tasks, saved chords, progressions, and preferences the same on every device. Offline edits wait to sync, and a device that already has data asks before combining it with your account.",
         href: "/",
         featured: true,
       },
@@ -39,9 +39,9 @@ export const RELEASES: ReleaseNotes[] = [
       {
         id: "sync-controls",
         category: "new",
-        title: "Preview, pause, and recover synced data",
+        title: "Merge, pause, and recover synced data",
         description:
-          "Preview the data before you enable sync, pause or resume it in Settings, and restore an earlier version if edits from different devices conflict.",
+          "Use your account's data on a new device or merge the two and choose a version for each conflict. If account data changes during review, setup asks you to review again instead of overwriting it. Pause or resume sync in Settings, and restore archived versions.",
         href: "/",
       },
       {

@@ -59,6 +59,10 @@ export default defineSchema({
 		revision: v.number(),
 		conflict: v.boolean(),
 	}).index("by_ownerId_and_operationId", ["ownerId", "operationId"]),
+	syncSetupReceipts: defineTable({
+		ownerId: v.id("users"),
+		setupId: v.string(),
+	}).index("by_ownerId_and_setupId", ["ownerId", "setupId"]),
 	syncConflicts: defineTable({
 		ownerId: v.id("users"),
 		recordId: syncRecordId,
@@ -87,6 +91,10 @@ export default defineSchema({
 		count: v.number(),
 	}).index("by_accountId", ["accountId"]),
 	pendingEmailVerification: defineTable({
+		userId: v.id("users"),
+	}).index("by_userId", ["userId"]),
+	// Present only while an account created after this marker was introduced has never had sync data written.
+	newAccountSyncSetup: defineTable({
 		userId: v.id("users"),
 	}).index("by_userId", ["userId"]),
 });

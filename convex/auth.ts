@@ -6,6 +6,7 @@ import { convexAuth } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { env, internalMutation, type ActionCtx, type MutationCtx } from "./_generated/server";
+import { consumeNewAccountMarker } from "./lib/newAccountSetup";
 
 export function normalizePasswordEmail(value: unknown) {
   const email = typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -163,11 +164,15 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
           const receipts = await db.query("syncOperationReceipts")
             .withIndex("by_ownerId_and_operationId", (q) => q.eq("ownerId", existingUserId))
             .take(1);
+          const setups = await db.query("syncSetupReceipts")
+            .withIndex("by_ownerId_and_setupId", (q) => q.eq("ownerId", existingUserId))
+            .take(1);
           if (!source || !pending || source.emailVerificationTime || accounts.length !== 1 ||
-              sessions.length || records.length || conflicts.length || workspace.length || receipts.length) {
+              sessions.length || records.length || conflicts.length || workspace.length || receipts.length || setups.length) {
             throw new ConvexError("These accounts have existing data and need manual review before linking.");
           }
           userId = target._id;
+          await consumeNewAccountMarker({ db }, existingUserId);
           await db.delete("users", existingUserId);
         }
       }
@@ -183,6 +188,7 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         return userId;
       }
       const created = await db.insert("users", update);
+      await db.insert("newAccountSyncSetup", { userId: created });
       if (type === "credentials") await db.insert("pendingEmailVerification", { userId: created });
       return created;
     },
